@@ -77,6 +77,14 @@ Everything lives in `interests.json`. A topic looks like this:
 * A feed can be a plain URL, or an object with a display `name` and an `include`
   list, which keeps only items mentioning one of those words. That's how a broad
   feed like Aeon or Hackaday gets narrowed to what you want.
+* `exclude` is the opposite of `include`: it drops items mentioning one of its words.
+* `"official": true` marks a company's own announcements (release notes, model
+  launches). Those posts carry a **✓ Official** tag and rank a little higher, so in
+  the AI section the releases come from OpenAI, Anthropic, Google and the rest
+  first-hand rather than from someone writing them up.
+* `format` reads an official page that has no RSS feed, using a reader in
+  `src/scrapers.js`: `anthropic-news` (anthropic.com/news) and
+  `claude-release-notes` (the Claude Platform release notes, one post per launch).
 * The top-level `mute` list drops any post mentioning one of its words, from every
   topic and wildcard. It currently keeps quantum physics and string theory out.
 * Topic order is priority order when the same article shows up in two topics.

@@ -321,7 +321,7 @@ function renderPost(p, { compact = false } = {}) {
     <header class="post-head">
       <a class="avatar" style="${gradVars(t)}" data-action="filter" data-topic="${t.id}" href="#home" aria-label="${esc(t.name)}"><span>${t.emoji}</span></a>
       <div class="post-meta">
-        <div class="post-source">${esc(p.source)} <span class="dot">·</span> <span class="dot">${timeAgo(p.publishedAt)}</span></div>
+        <div class="post-source">${esc(p.source)}${p.official ? ` <span class="official" title="Straight from the company, not a write-up">✓ Official</span>` : ''} <span class="dot">·</span> <span class="dot">${timeAgo(p.publishedAt)}</span></div>
         <div class="post-sub">${sub}</div>
       </div>
       <button class="post-more" data-action="open" aria-label="Open article">${I.more}</button>
@@ -546,7 +546,7 @@ function readerShell(p, body) {
       <a class="icon-btn" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open original" title="Open original">${I.link}</a>
     </header>
     <div class="reader-scroll"><article class="reader-article">
-      <div class="reader-kicker" style="${gradVars(t)}"><span class="reader-dot"></span>${esc(p.source)} · ${t.emoji} ${esc(t.name)}</div>
+      <div class="reader-kicker" style="${gradVars(t)}"><span class="reader-dot"></span>${esc(p.source)}${p.official ? ' ✓ Official' : ''} · ${t.emoji} ${esc(t.name)}</div>
       <h1 class="reader-title">${esc(p.title)}</h1>
       <div class="reader-byline" id="reader-byline">${[p.author ? esc(p.author) : null, longDate(p.publishedAt)].filter(Boolean).join(' · ')}</div>
       <div class="reader-body" id="reader-body">${body}</div>

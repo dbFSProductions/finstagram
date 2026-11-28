@@ -8,6 +8,8 @@
     "Dead feeds are skipped with a warning; nothing breaks.",
     "cards: apps to be nudged towards. Each has a url, cta and a list of messages; one message is picked",
     "per build and dropped into the feed as a practice card near the top.",
+    "Feed options: official: true marks a company's own announcements (tagged ✓ Official and lifted a little),",
+    "exclude: [keywords] drops matching items, and format names a reader in src/scrapers.js for official pages that have no RSS.",
     "mute: keywords that drop a post from every topic and wildcard, whatever feed it came from.",
     "wildcards: extra interests that sit between two of the topics above (between: [id, id]). One is drawn",
     "at random every build and gets `slots` posts, so the feed has a small surprise in it each time."
@@ -48,6 +50,104 @@
       ],
       "feeds": [
         {
+          "url": "https://www.anthropic.com/news",
+          "name": "Anthropic",
+          "format": "anthropic-news",
+          "official": true,
+          "include": [
+            "Introducing",
+            "launch",
+            "release",
+            "now available",
+            "Claude"
+          ],
+          "exclude": [
+            "public offering",
+            "S-1",
+            "roadshow",
+            "Benefit Trust"
+          ]
+        },
+        {
+          "url": "https://docs.claude.com/en/release-notes/overview",
+          "name": "Claude release notes",
+          "format": "claude-release-notes",
+          "official": true,
+          "include": [
+            "launched",
+            "released",
+            "now available",
+            "generally available",
+            "introduc"
+          ]
+        },
+        {
+          "url": "https://openai.com/news/rss.xml",
+          "name": "OpenAI",
+          "official": true
+        },
+        {
+          "url": "https://deepmind.google/blog/rss.xml",
+          "name": "Google DeepMind",
+          "official": true
+        },
+        {
+          "url": "https://blog.google/products/gemini/rss/",
+          "name": "Google Gemini",
+          "official": true
+        },
+        {
+          "url": "https://blog.google/technology/ai/rss/",
+          "name": "Google AI",
+          "official": true
+        },
+        {
+          "url": "https://about.fb.com/news/feed/",
+          "name": "Meta",
+          "official": true,
+          "include": [
+            "Llama",
+            "Meta AI",
+            "AI model",
+            "superintelligence"
+          ]
+        },
+        {
+          "url": "https://blogs.microsoft.com/ai/feed/",
+          "name": "Microsoft AI",
+          "official": true,
+          "include": [
+            "introduc",
+            "launch",
+            "release",
+            "now available",
+            "generally available",
+            "new model",
+            "open-weight",
+            "open source",
+            "open-source",
+            "Copilot",
+            "MAI"
+          ]
+        },
+        {
+          "url": "https://huggingface.co/blog/feed.xml",
+          "name": "Hugging Face",
+          "official": true,
+          "include": [
+            "introduc",
+            "launch",
+            "release",
+            "now available",
+            "generally available",
+            "new model",
+            "open-weight",
+            "open source",
+            "open-source",
+            "welcome"
+          ]
+        },
+        {
           "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
           "name": "MIT Technology Review"
         },
@@ -58,14 +158,6 @@
         {
           "url": "https://jack-clark.net/feed/",
           "name": "Import AI"
-        },
-        {
-          "url": "https://blog.google/technology/ai/rss/",
-          "name": "Google AI"
-        },
-        {
-          "url": "https://openai.com/news/rss.xml",
-          "name": "OpenAI"
         },
         {
           "url": "https://arstechnica.com/ai/feed/",

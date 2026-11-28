@@ -8,11 +8,14 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import Parser from 'rss-parser';
 import { enrichImages } from './images.js';
+import { scrapers } from './scrapers.js';
 
 const USER_AGENT = 'Finstagram/0.1 (+personal feed reader; RSS)';
 const FEED_TIMEOUT_MS = 15000;
 const MAX_ITEMS_PER_FEED = 40;
 const SUMMARY_MAX = 320;
+// How far an official post (straight from the company, "official": true) is lifted, in days of freshness.
+const OFFICIAL_BONUS = 1.5;
 
 const parser = new Parser({
   timeout: FEED_TIMEOUT_MS,
@@ -68,6 +71,9 @@ function normaliseTopic(t) {
   t.gradient = Array.isArray(t.gradient) && t.gradient.length === 2 ? t.gradient : ['#405de6', '#e1306c'];
   t.boost = Array.isArray(t.boost) ? t.boost : [];
   t.feeds = (t.feeds || []).map((f) => (typeof f === 'string' ? { url: f } : f)).filter((f) => f && f.url);
+  for (const f of t.feeds) {
+    if (f.format && !scrapers[f.format]) throw new Error(`Unknown feed format "${f.format}" for ${f.url}. Known: ${Object.keys(scrapers).join(', ')}`);
+  }
 }
 
 const pick = (arr, random) => arr[Math.min(arr.length - 1, Math.floor(random() * arr.length))];
@@ -96,14 +102,16 @@ async function parseFeed(xml) {
 }
 
 // One network request per unique URL, even if two topics share a feed.
+// A feed with a "format" is an HTML page read by one of the scrapers in scrapers.js.
 function makeFeedFetcher(log) {
   const inflight = new Map();
-  return (url) => {
-    if (!inflight.has(url)) {
+  return ({ url, format }) => {
+    const key = format ? `${format} ${url}` : url;
+    if (!inflight.has(key)) {
       inflight.set(
-        url,
+        key,
         fetchText(url)
-          .then(parseFeed)
+          .then((body) => (format ? scrapers[format](body, url) : parseFeed(body)))
           .then((parsed) => ({ ok: true, parsed }))
           .catch((err) => {
             log(`  ✗ ${url} — ${err.message}`);
@@ -111,7 +119,7 @@ function makeFeedFetcher(log) {
           }),
       );
     }
-    return inflight.get(url);
+    return inflight.get(key);
   };
 }
 
@@ -155,10 +163,11 @@ function cleanSummary(text, title) {
   return s;
 }
 
-export function canonicalUrl(url = '') {
+// keepHash: for pages where each #anchor is its own post (release notes).
+export function canonicalUrl(url = '', { keepHash = false } = {}) {
   try {
     const u = new URL(url);
-    u.hash = '';
+    if (!keepHash) u.hash = '';
     for (const k of [...u.searchParams.keys()]) {
       if (/^(utm_|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
     }
@@ -246,14 +255,16 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = []) {
   const audio = item.enclosure?.url && /^audio\//i.test(item.enclosure.type || '') ? item.enclosure.url : null;
   const haystack = `${title} ${summary}`;
   if (Array.isArray(feedDef.include) && feedDef.include.length && !hasKeyword(haystack, feedDef.include)) return null;
+  if (Array.isArray(feedDef.exclude) && feedDef.exclude.length && hasKeyword(haystack, feedDef.exclude)) return null;
   if (mute.length && hasKeyword(haystack, mute)) return null;
 
   const ageHours = publishedAt ? Math.max(0, (now - Date.parse(publishedAt)) / 36e5) : 24 * 30;
   const boostHits = countKeywords(haystack, topic.boost);
-  const score = -ageHours / 24 + Math.min(boostHits, 3) * 1.25;
+  const official = feedDef.official === true;
+  const score = -ageHours / 24 + Math.min(boostHits, 3) * 1.25 + (official ? OFFICIAL_BONUS : 0);
 
   return {
-    id: createHash('sha1').update(canonicalUrl(link)).digest('hex').slice(0, 12),
+    id: createHash('sha1').update(canonicalUrl(link, { keepHash: /^#./.test(new URL(link).hash) && Boolean(feedDef.format) })).digest('hex').slice(0, 12),
     topic: topic.id,
     source: sourceName(feedDef, parsed),
     sourceUrl: parsed?.link || feedDef.url,
@@ -264,6 +275,7 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = []) {
     author,
     audio,
     publishedAt,
+    ...(official ? { official: true } : {}),
     score: Number(score.toFixed(3)),
   };
 }
@@ -368,7 +380,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
 
   const buckets = await Promise.all(
     topics.map(async (topic) => {
-      const results = await Promise.all(topic.feeds.map(async (f) => ({ f, r: await fetchFeed(f.url) })));
+      const results = await Promise.all(topic.feeds.map(async (f) => ({ f, r: await fetchFeed(f) })));
       const items = [];
       for (const { f, r } of results) {
         if (!r.ok) { sources.failed.push({ topic: topic.id, url: f.url, error: r.error }); continue; }
@@ -388,7 +400,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   // Cross-topic dedupe, first topic wins (topic order in interests.json is priority order).
   for (const b of buckets) {
     b.items = b.items.filter((p) => {
-      const u = canonicalUrl(p.url);
+      const u = p.id; // hash of the canonical URL
       const t = titleKey(p.title);
       if (seenUrl.has(u) || seenTitle.has(t)) return false;
       seenUrl.add(u);
