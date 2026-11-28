@@ -33,16 +33,16 @@ const SAMPLE = {
       ['Self-Verifying Reasoning Agents via Latent Program Synthesis', 'arXiv:2609.01234v1 Announce Type: new Abstract: We propose an agent architecture that verifies its own reasoning by synthesising and executing latent programs.', false, 'Jane Doe, Wei Chen'],
     ],
   },
-  physics: {
+  'big-problems': {
     'Quanta Magazine': [
-      ['Physicists find a loophole in the black hole information paradox', 'A new calculation using island formulas suggests information escapes earlier than anyone expected.', true],
+      ['What an AI-assisted proof would mean for the Navier–Stokes problem', 'One of the seven Millennium Prize problems, explained: what is being claimed, what is checked, and why it matters.', true],
       ['The strange geometry hiding inside string theory\'s extra dimensions', 'Calabi–Yau manifolds are getting a machine-learning makeover.', true],
     ],
-    'Science News': [
-      ['What the latest gravitational wave catalogue tells us about spacetime', 'Ninety mergers later, general relativity is still passing every test.', false],
+    'Terence Tao': [
+      ['Formalising an Erdős problem in Lean, with some help from AI', 'Notes on how much of the proof the model wrote, and how much the proof assistant had to check.', false],
     ],
-    'Sean Carroll': [
-      ['Cosmology\'s Hubble tension, explained without the hype', 'Two ways of measuring how fast the universe expands still disagree. Here is why that matters.', false],
+    'Clay Mathematics Institute': [
+      ['The Riemann Hypothesis, explained for non-specialists', 'Why the distribution of primes has a million-dollar prize attached to it.', false],
     ],
   },
   philosophy: {

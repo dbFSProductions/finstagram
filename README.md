@@ -5,7 +5,8 @@ It pulls real posts from RSS feeds for each of your interests, mixes them into
 **exactly 40 posts**, and then stops. No infinite scroll. When you reach the end
 you get the "You're all caught up" screen and your afternoon back.
 
-Interests out of the box: AI, popular physics (black holes, relativity, cosmology, written for curious non-specialists),
+Interests out of the box: AI (with release news straight from the labs), the big open problems AI is
+being pointed at (the Millennium Prize problems, Erdős problems, what a machine-checked proof means),
 philosophy, ancient Chinese thought (Confucius, Laozi, Zhuangzi, the Warring States),
 Zen, home electronics (Raspberry Pi, Daisy Seed, Arduino), history (Rome, Spain,
 empires in general), guitar effects, language and etymology (Romance languages especially),
@@ -87,6 +88,8 @@ Everything lives in `interests.json`. A topic looks like this:
   `claude-release-notes` (the Claude Platform release notes, one post per launch).
 * The top-level `mute` list drops any post mentioning one of its words, from every
   topic and wildcard. It currently keeps quantum physics and string theory out.
+* Keywords match anywhere inside a word, so `"AI"` would also match "said" and
+  "again". Write `" AI "` (with spaces) to match the word on its own.
 * Topic order is priority order when the same article shows up in two topics.
 
 Restart the server (or re-run `npm run build`) and the new interest appears in

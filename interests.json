@@ -177,56 +177,230 @@
       ]
     },
     {
-      "id": "physics",
-      "name": "Physics",
-      "emoji": "⚛️",
+      "id": "big-problems",
+      "name": "Big problems & AI",
+      "emoji": "🧮",
       "gradient": [
         "#0f2027",
-        "#2c5364"
+        "#6a11cb"
       ],
-      "weight": 5,
+      "weight": 4,
       "boost": [
-        "popular physics",
-        "popular science",
+        "Millennium Prize",
+        "Millennium Problem",
+        "Riemann",
+        "P vs NP",
+        "P versus NP",
+        "Navier",
+        "Yang-Mills",
+        "Yang–Mills",
+        "Hodge",
+        "Birch",
+        "Swinnerton-Dyer",
+        "Poincaré",
+        "Erdős",
+        "Erdos",
+        " AI ",
+        "proof",
+        "solved",
         "explained",
-        "universe",
-        "black hole",
-        "relativity",
-        "gravity",
-        "spacetime",
-        "cosmolog",
-        "gravitational wave",
-        "astronom",
-        "particle"
+        "what it means",
+        "why it matters",
+        "conjecture",
+        "AlphaProof",
+        "AlphaEvolve",
+        "Lean"
       ],
       "feeds": [
         {
-          "url": "https://www.quantamagazine.org/physics/feed/",
-          "name": "Quanta Magazine"
+          "url": "https://www.quantamagazine.org/mathematics/feed/",
+          "name": "Quanta Magazine",
+          "include": [
+            "Millennium Prize",
+            "Millennium Problem",
+            "Riemann",
+            "P vs NP",
+            "P versus NP",
+            "Navier",
+            "Yang-Mills",
+            "Yang–Mills",
+            "Hodge",
+            "Birch",
+            "Swinnerton-Dyer",
+            "Poincaré",
+            "Erdős",
+            "Erdos",
+            " AI ",
+            "artificial intelligence",
+            "machine learning",
+            "language model",
+            "LLM",
+            "AlphaProof",
+            "AlphaEvolve",
+            "AlphaGeometry",
+            "Lean",
+            "proof assistant",
+            "formaliz",
+            "formalis",
+            "computer-assisted",
+            "automated",
+            "FrontierMath",
+            "conjecture",
+            "proof"
+          ]
         },
         {
-          "url": "https://www.sciencenews.org/topic/physics/feed",
-          "name": "Science News"
+          "url": "https://www.quantamagazine.org/computer-science/feed/",
+          "name": "Quanta Magazine",
+          "include": [
+            "Millennium Prize",
+            "Millennium Problem",
+            "Riemann",
+            "P vs NP",
+            "P versus NP",
+            "Navier",
+            "Yang-Mills",
+            "Yang–Mills",
+            "Hodge",
+            "Birch",
+            "Swinnerton-Dyer",
+            "Poincaré",
+            "Erdős",
+            "Erdos",
+            "proof",
+            "theorem",
+            "conjecture",
+            "mathematic"
+          ]
         },
         {
-          "url": "https://www.newscientist.com/subject/physics/feed/",
-          "name": "New Scientist"
+          "url": "https://terrytao.wordpress.com/feed/",
+          "name": "Terence Tao",
+          "include": [
+            "Millennium Prize",
+            "Millennium Problem",
+            "Riemann",
+            "P vs NP",
+            "P versus NP",
+            "Navier",
+            "Yang-Mills",
+            "Yang–Mills",
+            "Hodge",
+            "Birch",
+            "Swinnerton-Dyer",
+            "Poincaré",
+            "Erdős",
+            "Erdos",
+            " AI ",
+            "artificial intelligence",
+            "machine learning",
+            "language model",
+            "LLM",
+            "AlphaProof",
+            "AlphaEvolve",
+            "AlphaGeometry",
+            "Lean",
+            "proof assistant",
+            "formaliz",
+            "formalis",
+            "computer-assisted",
+            "automated",
+            "FrontierMath"
+          ]
         },
         {
-          "url": "https://physicsworld.com/feed/",
-          "name": "Physics World"
+          "url": "https://xenaproject.wordpress.com/feed/",
+          "name": "Xena (Kevin Buzzard)"
         },
         {
-          "url": "https://phys.org/rss-feed/physics-news/",
-          "name": "Phys.org"
+          "url": "https://www.claymath.org/feed/",
+          "name": "Clay Mathematics Institute",
+          "official": true
         },
         {
-          "url": "https://www.symmetrymagazine.org/feed",
-          "name": "Symmetry"
+          "url": "https://deepmind.google/blog/rss.xml",
+          "name": "Google DeepMind",
+          "official": true,
+          "include": [
+            "math",
+            "proof",
+            "theorem",
+            "AlphaProof",
+            "AlphaEvolve",
+            "AlphaGeometry",
+            "Olympiad",
+            "conjecture"
+          ]
         },
         {
-          "url": "https://www.preposterousuniverse.com/feed/",
-          "name": "Sean Carroll"
+          "url": "https://epochai.substack.com/feed",
+          "name": "Epoch AI",
+          "include": [
+            "math",
+            "FrontierMath",
+            "proof",
+            "theorem"
+          ]
+        },
+        {
+          "url": "https://www.newscientist.com/subject/mathematics/feed/",
+          "name": "New Scientist",
+          "include": [
+            "Millennium Prize",
+            "Millennium Problem",
+            "Riemann",
+            "P vs NP",
+            "P versus NP",
+            "Navier",
+            "Yang-Mills",
+            "Yang–Mills",
+            "Hodge",
+            "Birch",
+            "Swinnerton-Dyer",
+            "Poincaré",
+            "Erdős",
+            "Erdos",
+            " AI ",
+            "artificial intelligence",
+            "machine learning",
+            "language model",
+            "LLM",
+            "AlphaProof",
+            "AlphaEvolve",
+            "AlphaGeometry",
+            "Lean",
+            "proof assistant",
+            "formaliz",
+            "formalis",
+            "computer-assisted",
+            "automated",
+            "FrontierMath",
+            "proof",
+            "conjecture"
+          ]
+        },
+        {
+          "url": "https://www.scientificamerican.com/platform/syndication/rss/",
+          "name": "Scientific American",
+          "include": [
+            "Millennium Prize",
+            "Millennium Problem",
+            "Riemann",
+            "P vs NP",
+            "P versus NP",
+            "Navier",
+            "Yang-Mills",
+            "Yang–Mills",
+            "Hodge",
+            "Birch",
+            "Swinnerton-Dyer",
+            "Poincaré",
+            "Erdős",
+            "Erdos",
+            "mathematician",
+            "proof",
+            "conjecture"
+          ]
         }
       ]
     },
@@ -1058,10 +1232,6 @@
           "name": "Scott H Young"
         },
         {
-          "url": "https://www.asianefficiency.com/feed/",
-          "name": "Asian Efficiency"
-        },
-        {
           "url": "https://zenhabits.net/feed/",
           "name": "Zen Habits"
         },
@@ -1228,13 +1398,13 @@
         "emoji": "🧘",
         "gradient": [
           "#134e5e",
-          "#2c5364"
+          "#4b134f"
         ],
         "between": [
           "zen",
-          "physics"
+          "philosophy"
         ],
-        "why": "Meditation meets the lab: attention, time, and what a mind can measure.",
+        "why": "Meditation meets philosophy of mind: attention, the self, and what science can say about either.",
         "boost": [
           "meditat",
           "attention",
@@ -1514,10 +1684,9 @@
           "#38ef7d"
         ],
         "between": [
-          "electronics",
-          "physics"
+          "electronics"
         ],
-        "why": "Electromagnetism you can hold: software-defined radio and antenna hacks.",
+        "why": "Electronics you can hear across the world: software-defined radio and antenna hacks.",
         "boost": [
           "SDR",
           "antenna",
@@ -1702,7 +1871,7 @@
               "language model",
               "ChatGPT",
               "machine translation",
-              "AI"
+              " AI "
             ]
           },
           {
