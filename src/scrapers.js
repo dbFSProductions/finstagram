@@ -59,7 +59,41 @@ function claudeReleaseNotes(html, url) {
   return { title: 'Claude Platform release notes', link: url, items };
 }
 
+export const youtubeFeedUrl = (channelId) => `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`;
+
+// The video id in any YouTube link (watch, youtu.be, embed, shorts, live), or null.
+export function youtubeId(link = '') {
+  try {
+    const u = new URL(link);
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    if (host === 'youtu.be') return /^[\w-]{11}$/.test(u.pathname.slice(1)) ? u.pathname.slice(1) : null;
+    if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
+    const id = u.searchParams.get('v') || u.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/)?.[1];
+    return id && /^[\w-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+// The channel id on a youtube.com/@handle page. The canonical link and the page's metadata
+// both carry it; anything else on the page (recommended channels) is ignored.
+export function youtubeChannelId(html) {
+  const m = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/)
+    || html.match(/<meta itemprop="(?:identifier|channelId)" content="(UC[\w-]{22})"/)
+    || html.match(/"externalId":"(UC[\w-]{22})"/);
+  return m ? m[1] : null;
+}
+
+// youtube.com/@handle → the channel's own video feed (Atom), parsed like any other feed.
+async function youtubeChannel(html, url, { fetchText, parseFeed }) {
+  const id = youtubeChannelId(html);
+  if (!id) throw new Error('no channel id on that page (check the @handle)');
+  const feed = await parseFeed(await fetchText(new URL(`/feeds/videos.xml?channel_id=${id}`, url).toString()));
+  return { ...feed, link: feed.link || url };
+}
+
 export const scrapers = {
   'anthropic-news': anthropicNews,
   'claude-release-notes': claudeReleaseNotes,
+  youtube: youtubeChannel,
 };

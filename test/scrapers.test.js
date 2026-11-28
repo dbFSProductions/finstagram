@@ -81,3 +81,54 @@ test('an unknown format is a clear config error', async () => {
   await fs.writeFile(interestsFile, JSON.stringify({ topics: [{ id: 'ai', name: 'AI', feeds: [{ url: 'https://x.test/', format: 'nope' }] }] }));
   await assert.rejects(buildFeed({ interestsFile, images: false, log: () => {} }), /Unknown feed format "nope"/);
 });
+
+const CHANNEL_ID = 'UCabcdefghijklmnopqrstuv';
+const ytEntry = (id, title, desc, hours, path = `watch?v=${id}`) => `<entry><id>yt:video:${id}</id><yt:videoId>${id}</yt:videoId><title>${title}</title>
+<link rel="alternate" href="https://www.youtube.com/${path}"/><published>${new Date(Date.now() - hours * 36e5).toISOString()}</published>
+<media:group><media:title>${title}</media:title><media:content url="https://www.youtube.com/v/${id}?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+<media:thumbnail url="https://i1.ytimg.com/vi/${id}/hqdefault.jpg" width="480" height="360"/><media:description>${desc}</media:description></media:group></entry>`;
+const YT_FEED = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+<title>Sample Maths</title><link rel="alternate" href="https://www.youtube.com/channel/${CHANNEL_ID}"/>
+${ytEntry('aaaaaaaaaa1', 'The Riemann Hypothesis, visualised', 'Why the zeros line up, explained with pictures.', 5)}
+${ytEntry('bbbbbbbbbb2', 'A 40-second prime fact', 'Short.', 6, 'shorts/bbbbbbbbbb2')}
+${ytEntry('cccccccccc3', 'Yang–Mills and the mass gap', 'The Millennium Prize problem that lives inside quantum field theory.', 7)}
+${ytEntry('dddddddddd4', 'Quantum entanglement in ten minutes', 'Spooky action, explained.', 8)}
+</feed>`;
+
+test('a YouTube @handle resolves to its channel feed; videos keep their id and thumbnail, Shorts are skipped, mute honours unmute', async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/@sample')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<html><head><link rel="canonical" href="https://www.youtube.com/channel/${CHANNEL_ID}"></head><body>"browseId":"UCzzzzzzzzzzzzzzzzzzzzzz"</body></html>`); }
+    if (req.url === `/feeds/videos.xml?channel_id=${CHANNEL_ID}`) { res.writeHead(200, { 'content-type': 'application/atom+xml' }); return res.end(YT_FEED); }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'finsta-'));
+  const interestsFile = path.join(dir, 'interests.json');
+  await fs.writeFile(interestsFile, JSON.stringify({
+    mute: ['quantum', 'entanglement'],
+    unmute: ['Millennium Prize', 'Yang–Mills'],
+    topics: [{ id: 'maths', name: 'Maths', feeds: [{ url: `http://127.0.0.1:${server.address().port}/@sample`, format: 'youtube', name: 'Sample Maths' }] }],
+  }));
+  try {
+    const feed = await buildFeed({ interestsFile, images: false, log: () => {}, postCount: 10 });
+    const byId = Object.fromEntries(feed.posts.map((p) => [p.video?.youtube, p]));
+    assert.deepEqual(Object.keys(byId).sort(), ['aaaaaaaaaa1', 'cccccccccc3'], 'Short and the purely-quantum video dropped; Yang–Mills let through');
+    const v = byId.aaaaaaaaaa1;
+    assert.equal(v.image, 'https://i.ytimg.com/vi/aaaaaaaaaa1/hqdefault.jpg');
+    assert.equal(v.summary, 'Why the zeros line up, explained with pictures.');
+    assert.equal(v.source, 'Sample Maths');
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('youtube feed entries in interests.json become channel lookups', async () => {
+  const { loadInterests } = await import('../src/feed.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'finsta-'));
+  const interestsFile = path.join(dir, 'interests.json');
+  await fs.writeFile(interestsFile, JSON.stringify({ topics: [{ id: 'x', name: 'X', feeds: [{ youtube: '@numberphile' }, { youtube: CHANNEL_ID }] }] }));
+  const [a, b] = (await loadInterests(interestsFile)).topics[0].feeds;
+  assert.deepEqual([a.url, a.format], ['https://www.youtube.com/@numberphile', 'youtube']);
+  assert.equal(b.url, `https://www.youtube.com/feeds/videos.xml?channel_id=${CHANNEL_ID}`);
+  assert.equal(b.format, undefined);
+});

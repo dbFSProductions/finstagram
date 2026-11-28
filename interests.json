@@ -10,7 +10,9 @@
     "per build and dropped into the feed as a practice card near the top.",
     "Feed options: official: true marks a company's own announcements (tagged ✓ Official and lifted a little),",
     "exclude: [keywords] drops matching items, and format names a reader in src/scrapers.js for official pages that have no RSS.",
-    "mute: keywords that drop a post from every topic and wildcard, whatever feed it came from.",
+    "mute: keywords that drop a post from every topic and wildcard, whatever feed it came from,",
+    "unless the post also mentions something on the unmute list (the muted subject is part of something you follow).",
+    "A feed can also be a YouTube channel: { youtube: \"@handle\", name }. Its videos play right in the feed.",
     "wildcards: extra interests that sit between two of the topics above (between: [id, id]). One is drawn",
     "at random every build and gets `slots` posts, so the feed has a small surprise in it each time."
   ],
@@ -26,6 +28,36 @@
     "AdS/CFT",
     "entanglement",
     "many-worlds"
+  ],
+  "unmute": [
+    "Millennium Prize",
+    "Yang-Mills",
+    "Yang–Mills",
+    "mass gap",
+    "Riemann",
+    "Navier",
+    "Hodge",
+    "Birch",
+    "P vs NP",
+    "Erdős",
+    "Erdos",
+    "AI",
+    "artificial intelligence",
+    "machine learning",
+    "language model",
+    "LLM",
+    "AlphaProof",
+    "AlphaEvolve",
+    "DeepMind",
+    "OpenAI",
+    "Anthropic",
+    "philosoph",
+    "Zen",
+    "Buddhis",
+    "Daois",
+    "Taois",
+    "Laozi",
+    "Zhuangzi"
   ],
   "topics": [
     {
@@ -173,6 +205,21 @@
             "alignment",
             "benchmark"
           ]
+        },
+        {
+          "youtube": "@OpenAI",
+          "name": "OpenAI",
+          "official": true
+        },
+        {
+          "youtube": "@anthropic-ai",
+          "name": "Anthropic",
+          "official": true
+        },
+        {
+          "youtube": "@googledeepmind",
+          "name": "Google DeepMind",
+          "official": true
         }
       ]
     },
@@ -200,7 +247,7 @@
         "Poincaré",
         "Erdős",
         "Erdos",
-        " AI ",
+        "AI",
         "proof",
         "solved",
         "explained",
@@ -230,7 +277,7 @@
             "Poincaré",
             "Erdős",
             "Erdos",
-            " AI ",
+            "AI",
             "artificial intelligence",
             "machine learning",
             "language model",
@@ -291,7 +338,7 @@
             "Poincaré",
             "Erdős",
             "Erdos",
-            " AI ",
+            "AI",
             "artificial intelligence",
             "machine learning",
             "language model",
@@ -323,6 +370,7 @@
           "official": true,
           "include": [
             "math",
+            "mathemat",
             "proof",
             "theorem",
             "AlphaProof",
@@ -337,6 +385,7 @@
           "name": "Epoch AI",
           "include": [
             "math",
+            "mathemat",
             "FrontierMath",
             "proof",
             "theorem"
@@ -360,7 +409,7 @@
             "Poincaré",
             "Erdős",
             "Erdos",
-            " AI ",
+            "AI",
             "artificial intelligence",
             "machine learning",
             "language model",
@@ -401,6 +450,22 @@
             "proof",
             "conjecture"
           ]
+        },
+        {
+          "youtube": "@3blue1brown",
+          "name": "3Blue1Brown"
+        },
+        {
+          "youtube": "@numberphile",
+          "name": "Numberphile"
+        },
+        {
+          "youtube": "@QuantaScienceChannel",
+          "name": "Quanta Magazine"
+        },
+        {
+          "youtube": "@Mathologer",
+          "name": "Mathologer"
         }
       ]
     },
@@ -488,6 +553,14 @@
         {
           "url": "https://philosophynow.org/rss",
           "name": "Philosophy Now"
+        },
+        {
+          "youtube": "@PhilosophyTube",
+          "name": "Philosophy Tube"
+        },
+        {
+          "youtube": "@WirelessPhilosophy",
+          "name": "Wireless Philosophy"
         }
       ]
     },
@@ -541,8 +614,8 @@
             "China",
             "Chinese",
             "Confuci",
-            "Daoi",
-            "Taoi",
+            "Daois",
+            "Taois",
             "Laozi",
             "Zhuangzi",
             "Mencius",
@@ -560,8 +633,8 @@
           "name": "Aeon",
           "include": [
             "Confuci",
-            "Daoi",
-            "Taoi",
+            "Daois",
+            "Taois",
             "Laozi",
             "Zhuangzi",
             "Chinese philosoph",
@@ -577,8 +650,8 @@
           "name": "3 Quarks Daily",
           "include": [
             "Confuci",
-            "Daoi",
-            "Taoi",
+            "Daois",
+            "Taois",
             "Laozi",
             "Zhuangzi",
             "Chinese philosoph",
@@ -593,8 +666,8 @@
             "China",
             "Chinese",
             "Confuci",
-            "Daoi",
-            "Taoi",
+            "Daois",
+            "Taois",
             "Zhou",
             "Qin",
             "Han dynasty",
@@ -647,6 +720,10 @@
         {
           "url": "https://www.upaya.org/feed/podcast/",
           "name": "Upaya Zen Center"
+        },
+        {
+          "youtube": "@plumvillageapp",
+          "name": "Plum Village"
         }
       ]
     },
@@ -758,6 +835,18 @@
         {
           "url": "https://www.musicthing.co.uk/feed/",
           "name": "Music Thing"
+        },
+        {
+          "youtube": "@greatscottlab",
+          "name": "GreatScott!"
+        },
+        {
+          "youtube": "@AndreasSpiess",
+          "name": "Andreas Spiess"
+        },
+        {
+          "youtube": "@RaspberryPiOfficial",
+          "name": "Raspberry Pi"
         }
       ]
     },
@@ -887,6 +976,18 @@
             "medieval",
             "ancient"
           ]
+        },
+        {
+          "youtube": "@HistoriaCivilis",
+          "name": "Historia Civilis"
+        },
+        {
+          "youtube": "@KingsandGenerals",
+          "name": "Kings and Generals"
+        },
+        {
+          "youtube": "@FallofCivilizations",
+          "name": "Fall of Civilizations"
         }
       ]
     },
@@ -1070,6 +1171,18 @@
         {
           "url": "https://hackaday.com/tag/guitar/feed/",
           "name": "Hackaday"
+        },
+        {
+          "youtube": "@thatpedalshow",
+          "name": "That Pedal Show"
+        },
+        {
+          "youtube": "@JHSPedals",
+          "name": "JHS Pedals"
+        },
+        {
+          "youtube": "@ChaseBlissAudio",
+          "name": "Chase Bliss"
         }
       ]
     },
@@ -1172,6 +1285,14 @@
             "Latin",
             "translation"
           ]
+        },
+        {
+          "youtube": "@Langfocus",
+          "name": "Langfocus"
+        },
+        {
+          "youtube": "@NativLang",
+          "name": "NativLang"
         }
       ]
     },
@@ -1254,6 +1375,10 @@
         {
           "url": "https://www.oliverburkeman.com/feed",
           "name": "Oliver Burkeman"
+        },
+        {
+          "youtube": "@calnewportmedia",
+          "name": "Cal Newport"
         }
       ]
     },
@@ -1308,6 +1433,10 @@
             "fashion",
             "luxury"
           ]
+        },
+        {
+          "youtube": "@gentlemansgazette",
+          "name": "Gentleman's Gazette"
         }
       ]
     }
@@ -1472,6 +1601,10 @@
           {
             "url": "https://hackaday.com/tag/synthesizer/feed/",
             "name": "Hackaday"
+          },
+          {
+            "youtube": "@LookMumNoComputer",
+            "name": "Look Mum No Computer"
           }
         ]
       },
@@ -1871,7 +2004,7 @@
               "language model",
               "ChatGPT",
               "machine translation",
-              " AI "
+              "AI"
             ]
           },
           {

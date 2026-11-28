@@ -72,7 +72,7 @@ export async function fetchArticle(url) {
 // article at build time as <dir>/<post id>.json. Best effort: a page that
 // can't be read is skipped and the app falls back to the original link.
 export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6 } = {}) {
-  const todo = posts.filter((p) => !p.kind && /^https?:\/\//.test(p.url));
+  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url)); // videos play in place, no article to capture
   await fs.rm(dir, { recursive: true, force: true });
   await fs.mkdir(dir, { recursive: true });
   log(`Capturing articles for ${todo.length} posts…`);

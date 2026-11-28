@@ -88,8 +88,17 @@ Everything lives in `interests.json`. A topic looks like this:
   `claude-release-notes` (the Claude Platform release notes, one post per launch).
 * The top-level `mute` list drops any post mentioning one of its words, from every
   topic and wildcard. It currently keeps quantum physics and string theory out.
-* Keywords match anywhere inside a word, so `"AI"` would also match "said" and
-  "again". Write `" AI "` (with spaces) to match the word on its own.
+* `unmute` lets a muted post through when it also mentions one of its words, so a
+  muted subject still shows up as part of something you follow (quantum field
+  theory inside a Yang–Mills explainer, say).
+* Keywords match at the start of a word: `philosoph` finds "philosophy", and
+  `rest` doesn't fire on "interest". Keywords of four letters or fewer (`AI`,
+  `Han`, `DSP`) must be the whole word, give or take a plural.
+* A feed can be a YouTube channel: `{ "youtube": "@numberphile", "name": "Numberphile" }`.
+  The build looks the handle up and reads the channel's video feed; Shorts are
+  skipped. Videos show with a ▶ and play right in the feed (YouTube's
+  privacy-enhanced player). A handle that doesn't resolve is listed as unreachable
+  on the profile page, like any dead feed.
 * Topic order is priority order when the same article shows up in two topics.
 
 Restart the server (or re-run `npm run build`) and the new interest appears in

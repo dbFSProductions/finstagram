@@ -313,7 +313,7 @@ function renderPost(p, { compact = false } = {}) {
   const media = p.image
     ? `<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" >`
     : renderCard(p, t);
-  const badge = p.audio ? `<span class="badge">🎧 Podcast</span>` : p.wildcard ? `<span class="badge">🎲 Wildcard</span>` : p.repeat ? `<span class="badge">↺ Seen before</span>` : '';
+  const badge = p.video ? `<span class="badge">▶ Video</span>` : p.audio ? `<span class="badge">🎧 Podcast</span>` : p.wildcard ? `<span class="badge">🎲 Wildcard</span>` : p.repeat ? `<span class="badge">↺ Seen before</span>` : '';
   const sub = p.wildcard
     ? `🎲 Because you like ${p.wildcard.between.map(esc).join(' and ') || 'what you like'}`
     : [t.name, p.author ? esc(p.author) : null, host(p.url)].filter(Boolean).join(' · ');
@@ -326,7 +326,7 @@ function renderPost(p, { compact = false } = {}) {
       </div>
       <button class="post-more" data-action="open" aria-label="Open article">${I.more}</button>
     </header>
-    <a class="post-media ${p.image ? '' : 'square'}" href="${esc(p.url)}" target="_blank" rel="noopener" data-action="media">${media}${badge}<div class="big-heart">${I.heartFill}</div></a>
+    <a class="post-media ${p.video ? 'video' : p.image ? '' : 'square'}" href="${esc(p.url)}" target="_blank" rel="noopener" data-action="media">${media}${p.video ? '<span class="play" aria-hidden="true"></span>' : ''}${badge}<div class="big-heart">${I.heartFill}</div></a>
     <div class="post-actions">
       <button class="act like ${liked ? 'on' : ''}" data-action="like" aria-label="Like" aria-pressed="${liked}">${I.heart}</button>
       <button class="act" data-action="open" aria-label="Read">${I.comment}</button>
@@ -626,7 +626,19 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeReade
 window.addEventListener('popstate', () => closeReader({ pop: false }));
 
 function open(p) {
+  if (p.video) return playVideo(p);
   openReader(p);
+}
+
+// Videos play where they sit, in YouTube's privacy-enhanced player, instead of in the reader.
+function playVideo(p) {
+  const media = document.querySelector(`#post-${CSS.escape(p.id)} .post-media`);
+  if (!media) return window.open(p.url, '_blank', 'noopener');
+  if (media.classList.contains('playing')) return;
+  const frame = document.createElement('div');
+  frame.className = 'post-media video playing';
+  frame.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(p.video.youtube)}?autoplay=1&playsinline=1&rel=0&modestbranding=1" title="${esc(p.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+  media.replaceWith(frame);
 }
 
 let tapTimer = null;
