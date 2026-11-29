@@ -5,7 +5,8 @@ It pulls real posts from RSS feeds for each of your interests, mixes them into
 **exactly 40 posts**, and then stops. No infinite scroll. When you reach the end
 you get the "You're all caught up" screen and your afternoon back.
 
-Interests out of the box: AI, popular physics (black holes, relativity, cosmology, written for curious non-specialists),
+Interests out of the box: AI (with release news straight from the labs), the big open problems AI is
+being pointed at (the Millennium Prize problems, Erdős problems, what a machine-checked proof means),
 philosophy, ancient Chinese thought (Confucius, Laozi, Zhuangzi, the Warring States),
 Zen, home electronics (Raspberry Pi, Daisy Seed, Arduino), history (Rome, Spain,
 empires in general), guitar effects, language and etymology (Romance languages especially),
@@ -77,8 +78,27 @@ Everything lives in `interests.json`. A topic looks like this:
 * A feed can be a plain URL, or an object with a display `name` and an `include`
   list, which keeps only items mentioning one of those words. That's how a broad
   feed like Aeon or Hackaday gets narrowed to what you want.
+* `exclude` is the opposite of `include`: it drops items mentioning one of its words.
+* `"official": true` marks a company's own announcements (release notes, model
+  launches). Those posts carry a **✓ Official** tag and rank a little higher, so in
+  the AI section the releases come from OpenAI, Anthropic, Google and the rest
+  first-hand rather than from someone writing them up.
+* `format` reads an official page that has no RSS feed, using a reader in
+  `src/scrapers.js`: `anthropic-news` (anthropic.com/news) and
+  `claude-release-notes` (the Claude Platform release notes, one post per launch).
 * The top-level `mute` list drops any post mentioning one of its words, from every
   topic and wildcard. It currently keeps quantum physics and string theory out.
+* `unmute` lets a muted post through when it also mentions one of its words, so a
+  muted subject still shows up as part of something you follow (quantum field
+  theory inside a Yang–Mills explainer, say).
+* Keywords match at the start of a word: `philosoph` finds "philosophy", and
+  `rest` doesn't fire on "interest". Keywords of four letters or fewer (`AI`,
+  `Han`, `DSP`) must be the whole word, give or take a plural.
+* A feed can be a YouTube channel: `{ "youtube": "@numberphile", "name": "Numberphile" }`.
+  The build looks the handle up and reads the channel's video feed; Shorts are
+  skipped. Videos show with a ▶ and play right in the feed (YouTube's
+  privacy-enhanced player). A handle that doesn't resolve is listed as unreachable
+  on the profile page, like any dead feed.
 * Topic order is priority order when the same article shows up in two topics.
 
 Restart the server (or re-run `npm run build`) and the new interest appears in

@@ -8,11 +8,14 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import Parser from 'rss-parser';
 import { enrichImages } from './images.js';
+import { scrapers, youtubeFeedUrl, youtubeId } from './scrapers.js';
 
 const USER_AGENT = 'Finstagram/0.1 (+personal feed reader; RSS)';
 const FEED_TIMEOUT_MS = 15000;
 const MAX_ITEMS_PER_FEED = 40;
 const SUMMARY_MAX = 320;
+// How far an official post (straight from the company, "official": true) is lifted, in days of freshness.
+const OFFICIAL_BONUS = 1.5;
 
 const parser = new Parser({
   timeout: FEED_TIMEOUT_MS,
@@ -38,6 +41,7 @@ export async function loadInterests(file = path.resolve('interests.json')) {
   cfg.postCount = Number(cfg.postCount) || 40;
   cfg.maxAgeDays = Number(cfg.maxAgeDays) || 21;
   cfg.mute = Array.isArray(cfg.mute) ? cfg.mute.filter(Boolean) : [];
+  cfg.unmute = Array.isArray(cfg.unmute) ? cfg.unmute.filter(Boolean) : [];
   cfg.topics.forEach(normaliseTopic);
   const ids = new Set(cfg.topics.map((t) => t.id));
   cfg.wildcards = {
@@ -67,7 +71,19 @@ function normaliseTopic(t) {
   t.emoji = t.emoji || '✨';
   t.gradient = Array.isArray(t.gradient) && t.gradient.length === 2 ? t.gradient : ['#405de6', '#e1306c'];
   t.boost = Array.isArray(t.boost) ? t.boost : [];
-  t.feeds = (t.feeds || []).map((f) => (typeof f === 'string' ? { url: f } : f)).filter((f) => f && f.url);
+  t.feeds = (t.feeds || []).map((f) => (typeof f === 'string' ? { url: f } : f)).filter(Boolean).map(youtubeFeed).filter((f) => f.url);
+  for (const f of t.feeds) {
+    if (f.format && !scrapers[f.format]) throw new Error(`Unknown feed format "${f.format}" for ${f.url}. Known: ${Object.keys(scrapers).join(', ')}`);
+  }
+}
+
+// { "youtube": "@handle" } or { "youtube": "UC…channel id" } → that channel's video feed.
+// A handle is looked up on its channel page at build time, so nobody has to dig out channel ids.
+function youtubeFeed(f) {
+  if (!f.youtube) return f;
+  const handle = String(f.youtube).trim();
+  if (/^UC[\w-]{22}$/.test(handle)) return { ...f, url: youtubeFeedUrl(handle) };
+  return { ...f, url: `https://www.youtube.com/${handle.startsWith('@') ? handle : `@${handle}`}`, format: 'youtube' };
 }
 
 const pick = (arr, random) => arr[Math.min(arr.length - 1, Math.floor(random() * arr.length))];
@@ -76,7 +92,12 @@ const pick = (arr, random) => arr[Math.min(arr.length - 1, Math.floor(random() *
 
 async function fetchText(url, { timeoutMs = FEED_TIMEOUT_MS } = {}) {
   const res = await fetch(url, {
-    headers: { 'user-agent': USER_AGENT, accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
+    headers: {
+      'user-agent': USER_AGENT,
+      accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+      // Skips YouTube's cookie-consent page, which would otherwise stand in for a channel page.
+      ...(/(^|\.)youtube\.com$/i.test(new URL(url).hostname) ? { cookie: 'CONSENT=YES+1; SOCS=CAI' } : {}),
+    },
     signal: AbortSignal.timeout(timeoutMs),
     redirect: 'follow',
   });
@@ -96,14 +117,16 @@ async function parseFeed(xml) {
 }
 
 // One network request per unique URL, even if two topics share a feed.
+// A feed with a "format" is an HTML page read by one of the scrapers in scrapers.js.
 function makeFeedFetcher(log) {
   const inflight = new Map();
-  return (url) => {
-    if (!inflight.has(url)) {
+  return ({ url, format }) => {
+    const key = format ? `${format} ${url}` : url;
+    if (!inflight.has(key)) {
       inflight.set(
-        url,
+        key,
         fetchText(url)
-          .then(parseFeed)
+          .then((body) => (format ? scrapers[format](body, url, { fetchText, parseFeed }) : parseFeed(body)))
           .then((parsed) => ({ ok: true, parsed }))
           .catch((err) => {
             log(`  ✗ ${url} — ${err.message}`);
@@ -111,7 +134,7 @@ function makeFeedFetcher(log) {
           }),
       );
     }
-    return inflight.get(url);
+    return inflight.get(key);
   };
 }
 
@@ -155,10 +178,11 @@ function cleanSummary(text, title) {
   return s;
 }
 
-export function canonicalUrl(url = '') {
+// keepHash: for pages where each #anchor is its own post (release notes).
+export function canonicalUrl(url = '', { keepHash = false } = {}) {
   try {
     const u = new URL(url);
-    u.hash = '';
+    if (!keepHash) u.hash = '';
     for (const k of [...u.searchParams.keys()]) {
       if (/^(utm_|fbclid|gclid|mc_|ref$|source$)/i.test(k)) u.searchParams.delete(k);
     }
@@ -221,23 +245,37 @@ function safeHost(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
 }
 
+// A keyword matches at the start of a word, so a stem like "philosoph" still finds
+// "philosophy" but "rest" no longer fires on "interest". Short keywords (four letters
+// or fewer: AI, DSP, Han, Chan, amp) must be the whole word, give or take a plural.
+const matchers = new Map();
+export function keywordMatcher(keyword) {
+  const k = String(keyword).trim();
+  if (!matchers.has(k)) {
+    const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tail = k.length <= 4 ? '(?:s|es)?(?![\\p{L}\\p{N}])' : '';
+    matchers.set(k, new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${tail}`, 'iu'));
+  }
+  return matchers.get(k);
+}
+
 function hasKeyword(text, keywords) {
-  const t = text.toLowerCase();
-  return keywords.some((k) => t.includes(String(k).toLowerCase()));
+  return keywords.some((k) => keywordMatcher(k).test(text));
 }
 
 function countKeywords(text, keywords) {
-  const t = text.toLowerCase();
   let n = 0;
-  for (const k of keywords) if (t.includes(String(k).toLowerCase())) n++;
+  for (const k of keywords) if (keywordMatcher(k).test(text)) n++;
   return n;
 }
 
-function normaliseItem(item, feedDef, topic, parsed, now, mute = []) {
+function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = []) {
   const title = stripHtml(item.title || '').slice(0, 200);
   const link = asText(item.link || item.guid).trim();
   if (!title || !/^https?:\/\//i.test(link)) return null;
-  const body = item.contentEncoded || item.content || item.summary || item.contentSnippet || '';
+  if (/youtube\.com\/shorts\//i.test(link)) return null; // Shorts: not what this feed is for
+  const video = youtubeId(link);
+  const body = item.contentEncoded || item.content || item.summary || item.contentSnippet || asText(item.mediaGroup?.['media:description']) || '';
   const summary = cleanSummary(body, title);
   const dateStr = item.isoDate || item.pubDate || item.published || item.updated;
   const published = dateStr ? new Date(dateStr) : null;
@@ -246,24 +284,30 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = []) {
   const audio = item.enclosure?.url && /^audio\//i.test(item.enclosure.type || '') ? item.enclosure.url : null;
   const haystack = `${title} ${summary}`;
   if (Array.isArray(feedDef.include) && feedDef.include.length && !hasKeyword(haystack, feedDef.include)) return null;
-  if (mute.length && hasKeyword(haystack, mute)) return null;
+  if (Array.isArray(feedDef.exclude) && feedDef.exclude.length && hasKeyword(haystack, feedDef.exclude)) return null;
+  // Muted subjects are dropped unless they turn up as part of something you do follow (the unmute list).
+  if (mute.length && hasKeyword(haystack, mute) && !hasKeyword(haystack, unmute)) return null;
 
   const ageHours = publishedAt ? Math.max(0, (now - Date.parse(publishedAt)) / 36e5) : 24 * 30;
   const boostHits = countKeywords(haystack, topic.boost);
-  const score = -ageHours / 24 + Math.min(boostHits, 3) * 1.25;
+  const official = feedDef.official === true;
+  const score = -ageHours / 24 + Math.min(boostHits, 3) * 1.25 + (official ? OFFICIAL_BONUS : 0);
 
   return {
-    id: createHash('sha1').update(canonicalUrl(link)).digest('hex').slice(0, 12),
+    id: createHash('sha1').update(canonicalUrl(link, { keepHash: /^#./.test(new URL(link).hash) && Boolean(feedDef.format) })).digest('hex').slice(0, 12),
     topic: topic.id,
     source: sourceName(feedDef, parsed),
     sourceUrl: parsed?.link || feedDef.url,
     title,
     summary,
     url: link,
-    image: pickImage(item),
+    // YouTube's media:content is the player, not a picture: use the video's thumbnail.
+    image: video ? `https://i.ytimg.com/vi/${video}/hqdefault.jpg` : pickImage(item),
+    ...(video ? { video: { youtube: video } } : {}),
     author,
     audio,
     publishedAt,
+    ...(official ? { official: true } : {}),
     score: Number(score.toFixed(3)),
   };
 }
@@ -368,14 +412,14 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
 
   const buckets = await Promise.all(
     topics.map(async (topic) => {
-      const results = await Promise.all(topic.feeds.map(async (f) => ({ f, r: await fetchFeed(f.url) })));
+      const results = await Promise.all(topic.feeds.map(async (f) => ({ f, r: await fetchFeed(f) })));
       const items = [];
       for (const { f, r } of results) {
         if (!r.ok) { sources.failed.push({ topic: topic.id, url: f.url, error: r.error }); continue; }
         sources.ok.push({ topic: topic.id, url: f.url, name: sourceName(f, r.parsed), items: r.parsed.items?.length || 0 });
         for (const raw of (r.parsed.items || []).slice(0, MAX_ITEMS_PER_FEED)) {
           let post;
-          try { post = normaliseItem(raw, f, topic, r.parsed, now, cfg.mute); } catch { continue; }
+          try { post = normaliseItem(raw, f, topic, r.parsed, now, cfg.mute, cfg.unmute); } catch { continue; }
           if (!post) continue;
           if (post.publishedAt && Date.parse(post.publishedAt) < cutoff) continue;
           items.push(post);
@@ -388,7 +432,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   // Cross-topic dedupe, first topic wins (topic order in interests.json is priority order).
   for (const b of buckets) {
     b.items = b.items.filter((p) => {
-      const u = canonicalUrl(p.url);
+      const u = p.id; // hash of the canonical URL
       const t = titleKey(p.title);
       if (seenUrl.has(u) || seenTitle.has(t)) return false;
       seenUrl.add(u);
