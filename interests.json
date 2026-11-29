@@ -147,24 +147,6 @@
           ]
         },
         {
-          "url": "https://blogs.microsoft.com/ai/feed/",
-          "name": "Microsoft AI",
-          "official": true,
-          "include": [
-            "introduc",
-            "launch",
-            "release",
-            "now available",
-            "generally available",
-            "new model",
-            "open-weight",
-            "open source",
-            "open-source",
-            "Copilot",
-            "MAI"
-          ]
-        },
-        {
           "url": "https://huggingface.co/blog/feed.xml",
           "name": "Hugging Face",
           "official": true,
@@ -845,10 +827,6 @@
         {
           "youtube": "@AndreasSpiess",
           "name": "Andreas Spiess"
-        },
-        {
-          "youtube": "@RaspberryPiOfficial",
-          "name": "Raspberry Pi"
         }
       ]
     },
