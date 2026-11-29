@@ -166,3 +166,32 @@ test('prefetchArticles with a store keeps earlier builds\' articles and prunes o
   assert.deepEqual((await fs.readdir(dir)).sort(), ['yesterday.json']);
   assert.deepEqual((await fs.readdir(store)).sort(), ['yesterday.json']);
 });
+
+test('advert keywords: deals and sponsored posts by headline or category, "% off" after a number', async () => {
+  const { keywordMatcher } = await import('../src/feed.js');
+  assert.ok(keywordMatcher('% off').test('Save 30% off this pedal'));
+  assert.ok(keywordMatcher('deals').test('Black Friday guitar deals: the best so far'));
+  assert.ok(!keywordMatcher('deals').test('How Rome dealt with Carthage'));
+});
+
+test('buildFeed drops advert posts by headline or feed category, keeps the rest', async () => {
+  const http = await import('node:http');
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const d = new Date().toUTCString();
+  const item = (t, cat) => `<item><title>${t}</title><link>https://site.test/${encodeURIComponent(t)}</link><pubDate>${d}</pubDate>${cat ? `<category>${cat}</category>` : ''}<description>Body text.</description></item>`;
+  const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Gear</title><link>https://site.test</link>
+${item('Black Friday guitar pedal deals: the best so far')}${item('A new overdrive from a tiny workshop', 'Sponsored')}${item('How the Klon circuit really works', 'Features')}</channel></rss>`;
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/rss+xml' }); res.end(rss); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'finsta-'));
+  const interestsFile = path.join(dir, 'interests.json');
+  await fs.writeFile(interestsFile, JSON.stringify({ adverts: ['sponsored', 'deals'], topics: [{ id: 'g', name: 'G', feeds: [`http://127.0.0.1:${server.address().port}/`] }] }));
+  try {
+    const feed = await buildFeed({ interestsFile, images: false, log: () => {}, postCount: 10 });
+    assert.deepEqual(feed.posts.map((p) => p.title), ['How the Klon circuit really works']);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

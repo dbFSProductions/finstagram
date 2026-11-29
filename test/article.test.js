@@ -64,3 +64,19 @@ test('fetchArticle pulls a page over HTTP and rejects non-HTML responses', async
     await new Promise((r) => server.close(r));
   }
 });
+
+test('extractArticle strips ad slots, sponsor boxes, affiliate widgets and ad labels but keeps the story', () => {
+  const para = (n) => `<p>Paragraph ${n} of a long story about fuzz pedals and the transistors inside them, with enough words to count as real reading for Readability's length check.</p>`;
+  const html = `<html><head><title>Fuzz</title></head><body><header class="masthead">Site</header>
+<article class="article-body"><h1>Fuzz</h1>${para(1)}
+<div class="ad-slot"><p>Buy our stuff</p></div><p>Advertisement</p>${para(2)}
+<div class="hawk-widget"><span>£99 at Amazon</span><a href="https://amzn.to/x">View deal</a></div>
+<aside class="sponsored-box">A message from our sponsor</aside>${para(3)}
+<p><a href="https://amzn.to/y">Buy now at Amazon</a></p>${para(4)}${para(5)}
+<p>The <a href="https://amzn.to/z">Big Muff</a> is still the classic.</p></article></body></html>`;
+  const a = extractArticle(html, 'https://site.test/fuzz');
+  assert.ok(a, 'article extracted');
+  for (const n of [1, 2, 3, 4, 5]) assert.match(a.content, new RegExp(`Paragraph ${n} of`));
+  for (const junk of ['Buy our stuff', 'Advertisement', '£99', 'View deal', 'from our sponsor', 'Buy now at Amazon']) assert.ok(!a.content.includes(junk), `dropped: ${junk}`);
+  assert.match(a.content, /Big Muff/, 'an affiliate link inside a sentence stays');
+});

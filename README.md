@@ -99,6 +99,10 @@ Everything lives in `interests.json`. A topic looks like this:
   skipped. Videos show with a ▶ and play right in the feed (YouTube's
   privacy-enhanced player). A handle that doesn't resolve is listed as unreachable
   on the profile page, like any dead feed.
+* `adverts` (top level) drops sponsored posts, deal roundups and gift guides: a post
+  goes if its headline, or the category its feed gives it, has one of these words.
+  The reader also strips ad slots, sponsor boxes, affiliate price widgets and
+  "Advertisement" labels from the articles it captures.
 * `videoShare` (top level, default a third) is how much of the feed is video: `0.33`
   means 13 of the 40 posts, shared across the topics in proportion to their slots.
   A topic with no videos hands its share to the others; a topic short of articles

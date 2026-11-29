@@ -39,11 +39,36 @@ async function readPage(url) {
 // survives as a sibling paragraph. Drop those containers up front.
 const CONSENT_RE = /cookie|consent|gdpr/i;
 
+// Ad slots, sponsor boxes, affiliate price widgets ("hawk" is the one on Guitar World,
+// MusicRadar and Tom's Hardware), newsletter pitches and recommendation strips. Matched as
+// whole class/id words, so "masthead" or "header" never count as "ad".
+const AD_WORDS = new Set(['ad', 'ads', 'adv', 'advert', 'adverts', 'advertisement', 'advertising', 'adslot', 'adunit', 'adsense', 'dfp', 'gpt',
+  'sponsor', 'sponsored', 'sponsorship', 'promo', 'promoted', 'affiliate', 'commerce', 'hawk', 'skimlinks', 'outbrain', 'taboola', 'revcontent',
+  'newsletter', 'subscribe', 'paywall', 'recirc', 'recommended', 'related']);
+// Paragraphs that are only a label or a sales line.
+const AD_TEXT_RE = /^(advertisement|advertising|sponsored( content)?|ad|story continues below( advertisement)?|continue reading below|scroll to continue( with content)?|article continues below|(view|check|see) (the )?(deal|price)s?( at .*)?|shop now.*|buy (it )?now.*)$/i;
+
+function isAdContainer(el) {
+  const words = `${el.getAttribute('id') || ''} ${el.getAttribute('class') || ''} ${el.getAttribute('data-component') || ''}`.toLowerCase().split(/[^a-z0-9]+/);
+  if (!words.some((w) => AD_WORDS.has(w))) return false;
+  // Never throw away the article itself: a container holding the story is not an ad, whatever it's called.
+  return !el.querySelector('article') && el.querySelectorAll('p').length < 4;
+}
+
 export function extractArticle(html, url) {
   const { document } = parseHTML(html);
   for (const el of document.querySelectorAll('[id], [class]')) {
-    if (el === document.body || el === document.documentElement) continue;
-    if (CONSENT_RE.test(`${el.getAttribute('id') || ''} ${el.getAttribute('class') || ''}`)) el.remove();
+    if (el === document.body || el === document.documentElement || !el.isConnected) continue;
+    const ident = `${el.getAttribute('id') || ''} ${el.getAttribute('class') || ''}`;
+    if (CONSENT_RE.test(ident) || isAdContainer(el)) el.remove();
+  }
+  for (const el of document.querySelectorAll('p, div, span, aside, figure')) {
+    if (el.isConnected && !el.querySelector('img, p') && AD_TEXT_RE.test(el.textContent.replace(/\s+/g, ' ').trim())) el.remove();
+  }
+  for (const el of document.querySelectorAll('a[href*="amzn.to"], a[href*="amazon.com/dp"], a[href*="go.skimresources"], a[href*="howl.me"], a[href*="avantlink"]')) {
+    // An affiliate "buy" button on its own line goes; a link inside a sentence stays.
+    const p = el.closest('p, div, li');
+    if (p && p.textContent.trim() === el.textContent.trim()) p.remove();
   }
   let parsed;
   try { parsed = new Readability(document).parse(); } catch { return null; }

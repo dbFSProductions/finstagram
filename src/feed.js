@@ -44,6 +44,7 @@ export async function loadInterests(file = path.resolve('interests.json')) {
   cfg.videoShare = cfg.videoShare === undefined ? 1 / 3 : Math.min(1, Math.max(0, Number(cfg.videoShare) || 0));
   cfg.mute = Array.isArray(cfg.mute) ? cfg.mute.filter(Boolean) : [];
   cfg.unmute = Array.isArray(cfg.unmute) ? cfg.unmute.filter(Boolean) : [];
+  cfg.adverts = Array.isArray(cfg.adverts) ? cfg.adverts.filter(Boolean) : [];
   cfg.topics.forEach(normaliseTopic);
   const ids = new Set(cfg.topics.map((t) => t.id));
   cfg.wildcards = {
@@ -255,8 +256,10 @@ export function keywordMatcher(keyword) {
   const k = String(keyword).trim();
   if (!matchers.has(k)) {
     const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const tail = k.length <= 4 ? '(?:s|es)?(?![\\p{L}\\p{N}])' : '';
-    matchers.set(k, new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${tail}`, 'iu'));
+    const tail = k.length <= 4 && /[\p{L}\p{N}]$/u.test(k) ? '(?:s|es)?(?![\\p{L}\\p{N}])' : '';
+    // Only a keyword that starts with a letter or digit needs a word start ("% off" follows a number).
+    const head = /^[\p{L}\p{N}]/u.test(k) ? '(?<![\\p{L}\\p{N}])' : '';
+    matchers.set(k, new RegExp(`${head}${escaped}${tail}`, 'iu'));
   }
   return matchers.get(k);
 }
@@ -271,7 +274,7 @@ function countKeywords(text, keywords) {
   return n;
 }
 
-function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = []) {
+function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = [], adverts = []) {
   const title = stripHtml(item.title || '').slice(0, 200);
   const link = asText(item.link || item.guid).trim();
   if (!title || !/^https?:\/\//i.test(link)) return null;
@@ -287,6 +290,10 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = []
   const haystack = `${title} ${summary}`;
   if (Array.isArray(feedDef.include) && feedDef.include.length && !hasKeyword(haystack, feedDef.include)) return null;
   if (Array.isArray(feedDef.exclude) && feedDef.exclude.length && hasKeyword(haystack, feedDef.exclude)) return null;
+  // Adverts: sponsored posts and deal roundups, judged on the headline and the feed's own categories
+  // (a real article that mentions a sale in passing stays).
+  const categories = (Array.isArray(item.categories) ? item.categories : []).map(asText).join(' · ');
+  if (adverts.length && hasKeyword(`${title} · ${categories}`, adverts)) return null;
   // Muted subjects are dropped unless they turn up as part of something you do follow (the unmute list).
   if (mute.length && hasKeyword(haystack, mute) && !hasKeyword(haystack, unmute)) return null;
 
@@ -462,7 +469,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
         sources.ok.push({ topic: topic.id, url: f.url, name: sourceName(f, r.parsed), items: r.parsed.items?.length || 0 });
         for (const raw of (r.parsed.items || []).slice(0, MAX_ITEMS_PER_FEED)) {
           let post;
-          try { post = normaliseItem(raw, f, topic, r.parsed, now, cfg.mute, cfg.unmute); } catch { continue; }
+          try { post = normaliseItem(raw, f, topic, r.parsed, now, cfg.mute, cfg.unmute, cfg.adverts); } catch { continue; }
           if (!post) continue;
           if (post.publishedAt && Date.parse(post.publishedAt) < cutoff) continue;
           items.push(post);
