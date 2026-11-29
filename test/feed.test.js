@@ -131,17 +131,21 @@ test('buildFeed pulls mock feeds end to end', async () => {
   }
 });
 
-test('videos are capped per topic, but fill in when a topic runs short of articles', () => {
+test('the feed is a third video overall, spread across topics, and full even when articles run short', () => {
   const mk = (topic, n, video) => Array.from({ length: n }, (_, i) => ({ id: `${topic}${video ? 'v' : 'a'}${i}`, topic, source: `${video ? 'yt' : 'site'}${i}`, score: video ? 10 - i : -i, ...(video ? { video: { youtube: `id${i}` } } : {}) }));
-  const plenty = [{ id: 'x', weight: 1, items: [...mk('x', 20, true), ...mk('x', 20, false)] }];
-  const a = selectPosts(plenty, 8, { videoShare: 0.25 });
-  assert.equal(a.length, 8);
-  assert.equal(a.filter((p) => p.video).length, 2, 'a quarter of 8 even though every video outscores every article');
+  const topics = ['p', 'q', 'r', 's'].map((id) => ({ id, weight: 1, items: [...mk(id, 20, true), ...mk(id, 20, false)] }));
+  topics.push({ id: 'none', weight: 1, items: mk('none', 20, false) }); // a topic with no videos at all
+  const posts = selectPosts(topics, 40, { videoShare: 1 / 3 });
+  assert.equal(posts.length, 40);
+  assert.equal(posts.filter((p) => p.video).length, 13, '13 of 40, even though every video outscores every article');
+  assert.equal(posts.filter((p) => p.topic === 'none').length, 8);
+  for (const id of ['p', 'q', 'r', 's']) assert.ok(posts.filter((p) => p.topic === id && p.video).length >= 3, `${id} carries its share of videos`);
+
   const short = [{ id: 'y', weight: 1, items: [...mk('y', 20, true), ...mk('y', 3, false)] }];
-  const b = selectPosts(short, 8, { videoShare: 0.25 });
-  assert.equal(b.length, 8, 'still full');
+  const b = selectPosts(short, 9, { videoShare: 1 / 3 });
+  assert.equal(b.length, 9, 'still full');
   assert.equal(b.filter((p) => !p.video).length, 3, 'every article used before extra videos');
-  assert.equal(selectPosts(plenty, 8, { videoShare: 0 }).filter((p) => p.video).length, 0);
+  assert.equal(selectPosts(topics, 40, { videoShare: 0 }).filter((p) => p.video).length, 0);
 });
 
 test('prefetchArticles with a store keeps earlier builds\' articles and prunes old ones', async () => {

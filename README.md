@@ -99,9 +99,10 @@ Everything lives in `interests.json`. A topic looks like this:
   skipped. Videos show with a ▶ and play right in the feed (YouTube's
   privacy-enhanced player). A handle that doesn't resolve is listed as unreachable
   on the profile page, like any dead feed.
-* `videoShare` (top level, default `0.25`) caps how many of each topic's posts can be
-  videos, so channels that upload daily don't crowd out the reading. A topic short
-  of articles fills up with videos rather than going empty.
+* `videoShare` (top level, default a third) is how much of the feed is video: `0.33`
+  means 13 of the 40 posts, shared across the topics in proportion to their slots.
+  A topic with no videos hands its share to the others; a topic short of articles
+  fills up with videos rather than going empty.
 * Topic order is priority order when the same article shows up in two topics.
 
 Restart the server (or re-run `npm run build`) and the new interest appears in

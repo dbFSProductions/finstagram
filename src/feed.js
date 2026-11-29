@@ -40,8 +40,8 @@ export async function loadInterests(file = path.resolve('interests.json')) {
   }
   cfg.postCount = Number(cfg.postCount) || 40;
   cfg.maxAgeDays = Number(cfg.maxAgeDays) || 21;
-  // Share of each topic's posts that may be videos (at least one per topic when it has any).
-  cfg.videoShare = cfg.videoShare === undefined ? 0.25 : Math.min(1, Math.max(0, Number(cfg.videoShare) || 0));
+  // Share of the feed that is video (1/3 = 13 of 40), when there are enough videos to go round.
+  cfg.videoShare = cfg.videoShare === undefined ? 1 / 3 : Math.min(1, Math.max(0, Number(cfg.videoShare) || 0));
   cfg.mute = Array.isArray(cfg.mute) ? cfg.mute.filter(Boolean) : [];
   cfg.unmute = Array.isArray(cfg.unmute) ? cfg.unmute.filter(Boolean) : [];
   cfg.topics.forEach(normaliseTopic);
@@ -382,27 +382,55 @@ function interleave(lanes) {
   return out;
 }
 
-// Videos are capped per topic so a busy YouTube channel can't crowd out the reading.
-// If a topic runs short of articles, more of its videos fill the gap rather than leave it empty.
-function pickWithVideoCap(sorted, n, videoShare) {
-  if (videoShare >= 1) return roundRobinBySource(sorted, n);
-  const maxVideos = videoShare > 0 ? Math.max(1, Math.round(n * videoShare)) : 0;
-  const videos = sorted.filter((p) => p.video);
-  const allowed = new Set(videos.slice(0, maxVideos));
-  const first = roundRobinBySource(sorted.filter((p) => !p.video || allowed.has(p)), n);
-  if (first.length >= n) return first;
-  const taken = new Set(first);
-  return [...first, ...roundRobinBySource(sorted.filter((p) => !taken.has(p)), n - first.length)];
+// Each topic's lane: `videos` of its best videos and the rest articles, by score.
+// If it runs short of articles, more videos fill the gap rather than leave it empty.
+function pickMix(sorted, n, videos) {
+  const vids = roundRobinBySource(sorted.filter((p) => p.video), videos);
+  const reads = roundRobinBySource(sorted.filter((p) => !p.video), n - vids.length);
+  let out = [...vids, ...reads];
+  if (out.length < n) {
+    const taken = new Set(out);
+    out = [...out, ...roundRobinBySource(sorted.filter((p) => !taken.has(p)), n - out.length)];
+  }
+  return out.sort((a, b) => b.score - a.score);
 }
 
-export function selectPosts(topicBuckets, postCount, { videoShare = 1 } = {}) {
+// How many videos each topic gets so the whole feed is `videoShare` video (1/3 = 13 of 40):
+// shared out in proportion to each topic's slots, largest remainders first, and moved
+// to other topics when one hasn't got enough videos.
+export function allocateVideos(topics, quota, total, videoShare) {
+  const want = Math.round(total * videoShare);
+  const avail = new Map(topics.map((t) => [t.id, Math.min(quota.get(t.id) || 0, t.items.filter((p) => p.video).length)]));
+  const give = new Map(topics.map((t) => [t.id, 0]));
+  const ideal = topics.map((t) => ({ id: t.id, x: (quota.get(t.id) || 0) * videoShare }));
+  let left = want;
+  for (const { id, x } of ideal) {
+    const n = Math.min(Math.floor(x), avail.get(id), left);
+    give.set(id, n);
+    left -= n;
+  }
+  // Remainders, then any topic with videos to spare, until the budget is spent.
+  const order = [...ideal].sort((a, b) => (b.x - Math.floor(b.x)) - (a.x - Math.floor(a.x)));
+  let progress = true;
+  while (left > 0 && progress) {
+    progress = false;
+    for (const { id } of order) {
+      if (left > 0 && give.get(id) < avail.get(id)) { give.set(id, give.get(id) + 1); left--; progress = true; }
+    }
+  }
+  return give;
+}
+
+export function selectPosts(topicBuckets, postCount, { videoShare = null } = {}) {
   const quota = allocateQuotas(topicBuckets, postCount);
-  const lanes = topicBuckets
-    .filter((t) => quota.get(t.id) > 0)
-    .map((t) => {
-      const items = pickWithVideoCap([...t.items].sort((a, b) => b.score - a.score), quota.get(t.id), videoShare);
-      return { id: t.id, weight: items.length, items };
-    });
+  const active = topicBuckets.filter((t) => quota.get(t.id) > 0);
+  const total = active.reduce((n, t) => n + quota.get(t.id), 0);
+  const videos = videoShare === null ? null : allocateVideos(active, quota, total, videoShare);
+  const lanes = active.map((t) => {
+    const sorted = [...t.items].sort((a, b) => b.score - a.score);
+    const items = videos ? pickMix(sorted, quota.get(t.id), videos.get(t.id)) : roundRobinBySource(sorted, quota.get(t.id));
+    return { id: t.id, weight: items.length, items };
+  });
   return interleave(lanes).slice(0, postCount);
 }
 
@@ -477,7 +505,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   const slot = () => Math.min(posts.length, 2 + Math.floor(random() * Math.max(1, Math.min(posts.length - 1, 10))));
   if (wildBucket?.items.length) {
     const between = wild.between.map((id) => cfg.topics.find((t) => t.id === id).name);
-    const extras = pickWithVideoCap([...wildBucket.items].sort((a, b) => b.score - a.score), cfg.wildcards.slots, cfg.videoShare);
+    const extras = roundRobinBySource([...wildBucket.items].sort((a, b) => b.score - a.score), cfg.wildcards.slots);
     for (const p of extras) posts.splice(slot(), 0, { ...p, wildcard: { between, why: wild.why } });
   }
   for (const card of cfg.cards) {
