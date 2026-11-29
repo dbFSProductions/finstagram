@@ -21,4 +21,6 @@ feed.appVersion = createHash('sha1').update(await fs.readFile(path.join(root, 'p
 await fs.writeFile(out, JSON.stringify(feed));
 console.error(`Wrote ${feed.postCount} posts (+${feed.posts.length - feed.postCount} extras) → ${path.relative(process.cwd(), out)}`);
 if (feed.postCount === 0) process.exit(1);
-await prefetchArticles(feed.posts, path.join(root, 'public', 'articles'), { log: console.error });
+// Articles are kept in .cache/articles between builds (the Pages workflow caches it), so posts from
+// earlier feeds, saved or liked ones included, still open in the reader.
+await prefetchArticles(feed.posts, path.join(root, 'public', 'articles'), { log: console.error, store: path.join(root, '.cache', 'articles') });

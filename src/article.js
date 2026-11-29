@@ -71,11 +71,21 @@ export async function fetchArticle(url) {
 // Static builds have no server to extract on demand, so capture every post's
 // article at build time as <dir>/<post id>.json. Best effort: a page that
 // can't be read is skipped and the app falls back to the original link.
-export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6 } = {}) {
-  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url)); // videos play in place, no article to capture
-  await fs.rm(dir, { recursive: true, force: true });
-  await fs.mkdir(dir, { recursive: true });
-  log(`Capturing articles for ${todo.length} posts…`);
+//
+// With a `store` (a folder kept between builds), articles captured by earlier
+// builds are kept for `keepDays` and published too, so a post the phone still
+// shows from an older feed, or one that's saved or liked, still opens.
+export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6, store = null, keepDays = 30 } = {}) {
+  const target = store || dir;
+  await fs.mkdir(target, { recursive: true });
+  const have = new Set(store ? (await fs.readdir(target)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)) : []);
+  // Videos play in place: no article to capture.
+  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url) && !have.has(p.id));
+  if (!store) {
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.mkdir(dir, { recursive: true });
+  }
+  log(`Capturing articles for ${todo.length} posts${have.size ? ` (${have.size} kept from earlier builds)` : ''}…`);
   let idx = 0;
   let captured = 0;
   await Promise.all(
@@ -84,7 +94,7 @@ export async function prefetchArticles(posts, dir, { log = () => {}, concurrency
         const post = todo[idx++];
         try {
           const article = await fetchArticle(post.url);
-          await fs.writeFile(path.join(dir, `${post.id}.json`), JSON.stringify(article));
+          await fs.writeFile(path.join(target, `${post.id}.json`), JSON.stringify(article));
           captured++;
         } catch (err) {
           log(`  ✗ ${post.url} — ${err.message}`);
@@ -93,5 +103,23 @@ export async function prefetchArticles(posts, dir, { log = () => {}, concurrency
     }),
   );
   log(`  captured ${captured}/${todo.length}`);
+  if (store) {
+    // Touch the ones still in this feed so they count from now, drop anything older than keepDays, publish the rest.
+    const current = new Set(posts.map((p) => p.id));
+    const cutoff = Date.now() - keepDays * 864e5;
+    const now = new Date();
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.mkdir(dir, { recursive: true });
+    let published = 0;
+    for (const f of await fs.readdir(store)) {
+      if (!f.endsWith('.json')) continue;
+      const file = path.join(store, f);
+      if (current.has(f.slice(0, -5))) await fs.utimes(file, now, now);
+      else if ((await fs.stat(file)).mtimeMs < cutoff) { await fs.rm(file, { force: true }); continue; }
+      await fs.copyFile(file, path.join(dir, f));
+      published++;
+    }
+    log(`  ${published} articles published (this build and the last ${keepDays} days)`);
+  }
   return captured;
 }

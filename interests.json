@@ -13,11 +13,13 @@
     "mute: keywords that drop a post from every topic and wildcard, whatever feed it came from,",
     "unless the post also mentions something on the unmute list (the muted subject is part of something you follow).",
     "A feed can also be a YouTube channel: { youtube: \"@handle\", name }. Its videos play right in the feed.",
+    "videoShare: the most of each topic's posts that can be videos (0.25 = one in four; at least one per topic).",
     "wildcards: extra interests that sit between two of the topics above (between: [id, id]). One is drawn",
     "at random every build and gets `slots` posts, so the feed has a small surprise in it each time."
   ],
   "postCount": 40,
   "maxAgeDays": 21,
+  "videoShare": 0.25,
   "mute": [
     "quantum",
     "qubit",

@@ -40,6 +40,8 @@ export async function loadInterests(file = path.resolve('interests.json')) {
   }
   cfg.postCount = Number(cfg.postCount) || 40;
   cfg.maxAgeDays = Number(cfg.maxAgeDays) || 21;
+  // Share of each topic's posts that may be videos (at least one per topic when it has any).
+  cfg.videoShare = cfg.videoShare === undefined ? 0.25 : Math.min(1, Math.max(0, Number(cfg.videoShare) || 0));
   cfg.mute = Array.isArray(cfg.mute) ? cfg.mute.filter(Boolean) : [];
   cfg.unmute = Array.isArray(cfg.unmute) ? cfg.unmute.filter(Boolean) : [];
   cfg.topics.forEach(normaliseTopic);
@@ -380,12 +382,25 @@ function interleave(lanes) {
   return out;
 }
 
-export function selectPosts(topicBuckets, postCount) {
+// Videos are capped per topic so a busy YouTube channel can't crowd out the reading.
+// If a topic runs short of articles, more of its videos fill the gap rather than leave it empty.
+function pickWithVideoCap(sorted, n, videoShare) {
+  if (videoShare >= 1) return roundRobinBySource(sorted, n);
+  const maxVideos = videoShare > 0 ? Math.max(1, Math.round(n * videoShare)) : 0;
+  const videos = sorted.filter((p) => p.video);
+  const allowed = new Set(videos.slice(0, maxVideos));
+  const first = roundRobinBySource(sorted.filter((p) => !p.video || allowed.has(p)), n);
+  if (first.length >= n) return first;
+  const taken = new Set(first);
+  return [...first, ...roundRobinBySource(sorted.filter((p) => !taken.has(p)), n - first.length)];
+}
+
+export function selectPosts(topicBuckets, postCount, { videoShare = 1 } = {}) {
   const quota = allocateQuotas(topicBuckets, postCount);
   const lanes = topicBuckets
     .filter((t) => quota.get(t.id) > 0)
     .map((t) => {
-      const items = roundRobinBySource([...t.items].sort((a, b) => b.score - a.score), quota.get(t.id));
+      const items = pickWithVideoCap([...t.items].sort((a, b) => b.score - a.score), quota.get(t.id), videoShare);
       return { id: t.id, weight: items.length, items };
     });
   return interleave(lanes).slice(0, postCount);
@@ -446,9 +461,10 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   const unseen = buckets.map((b) => ({ ...b, items: b.items.filter((p) => !exclude.has(p.id)) }));
   const seen = buckets.map((b) => ({ ...b, items: b.items.filter((p) => exclude.has(p.id)) }));
   const notWild = (b) => b.id !== wild?.id;
-  let posts = selectPosts(unseen.filter(notWild), cfg.postCount);
+  const pickOpts = { videoShare: cfg.videoShare };
+  let posts = selectPosts(unseen.filter(notWild), cfg.postCount, pickOpts);
   if (posts.length < cfg.postCount) {
-    posts.push(...selectPosts(seen.filter(notWild), cfg.postCount - posts.length).map(asRepeat));
+    posts.push(...selectPosts(seen.filter(notWild), cfg.postCount - posts.length, pickOpts).map(asRepeat));
   }
   const postCount = posts.length;
   const repeats = posts.filter((p) => p.repeat).length;
@@ -461,7 +477,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   const slot = () => Math.min(posts.length, 2 + Math.floor(random() * Math.max(1, Math.min(posts.length - 1, 10))));
   if (wildBucket?.items.length) {
     const between = wild.between.map((id) => cfg.topics.find((t) => t.id === id).name);
-    const extras = roundRobinBySource([...wildBucket.items].sort((a, b) => b.score - a.score), cfg.wildcards.slots);
+    const extras = pickWithVideoCap([...wildBucket.items].sort((a, b) => b.score - a.score), cfg.wildcards.slots, cfg.videoShare);
     for (const p of extras) posts.splice(slot(), 0, { ...p, wildcard: { between, why: wild.why } });
   }
   for (const card of cfg.cards) {

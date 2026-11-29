@@ -130,3 +130,35 @@ test('buildFeed pulls mock feeds end to end', async () => {
     await mock.close();
   }
 });
+
+test('videos are capped per topic, but fill in when a topic runs short of articles', () => {
+  const mk = (topic, n, video) => Array.from({ length: n }, (_, i) => ({ id: `${topic}${video ? 'v' : 'a'}${i}`, topic, source: `${video ? 'yt' : 'site'}${i}`, score: video ? 10 - i : -i, ...(video ? { video: { youtube: `id${i}` } } : {}) }));
+  const plenty = [{ id: 'x', weight: 1, items: [...mk('x', 20, true), ...mk('x', 20, false)] }];
+  const a = selectPosts(plenty, 8, { videoShare: 0.25 });
+  assert.equal(a.length, 8);
+  assert.equal(a.filter((p) => p.video).length, 2, 'a quarter of 8 even though every video outscores every article');
+  const short = [{ id: 'y', weight: 1, items: [...mk('y', 20, true), ...mk('y', 3, false)] }];
+  const b = selectPosts(short, 8, { videoShare: 0.25 });
+  assert.equal(b.length, 8, 'still full');
+  assert.equal(b.filter((p) => !p.video).length, 3, 'every article used before extra videos');
+  assert.equal(selectPosts(plenty, 8, { videoShare: 0 }).filter((p) => p.video).length, 0);
+});
+
+test('prefetchArticles with a store keeps earlier builds\' articles and prunes old ones', async () => {
+  const { prefetchArticles } = await import('../src/article.js');
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'finsta-store-'));
+  const store = path.join(root, 'store');
+  const dir = path.join(root, 'public', 'articles');
+  await fs.mkdir(store, { recursive: true });
+  await fs.writeFile(path.join(store, 'yesterday.json'), '{}');
+  await fs.writeFile(path.join(store, 'ancient.json'), '{}');
+  const old = new Date(Date.now() - 40 * 864e5);
+  await fs.utimes(path.join(store, 'ancient.json'), old, old);
+  // Nothing to fetch: the one post is a video, so no network is needed.
+  await prefetchArticles([{ id: 'v', url: 'https://www.youtube.com/watch?v=abcdefghijk', video: { youtube: 'abcdefghijk' } }], dir, { store, keepDays: 30 });
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['yesterday.json']);
+  assert.deepEqual((await fs.readdir(store)).sort(), ['yesterday.json']);
+});
