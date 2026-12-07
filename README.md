@@ -164,12 +164,17 @@ Both ride on top of the 40, not inside it.
   and their articles are kept in the browser so they stay readable after the post
   rotates out. Liked posts are kept too.
 * **Paper plane** opens the iOS share sheet (or copies the link on desktop).
-* **Speech bubble**, the picture, the title, or the ⋯ menu open the article in the
+* **Read** (the book), the picture, the title, or the ⋯ menu open the article in the
   built-in reader: the page is fetched (by the server, or at build time for the
   static site) and reduced to just the body text and pictures, so no cookie wall,
   no ad slots. The link icon at the top of the reader, or **Read on …** under a
   post, opens the original site instead.
 * **Story circles** at the top filter the feed to one interest. Tap **All** to go back.
+* The counter at the top right (**12/40**) is how far through the feed you are. Leave
+  halfway and come back, and **Continue where you left off** takes you back down.
+  If a newer feed arrives while you're partway through, you keep the one you were
+  reading and get the choice: **Keep reading** or **Start new feed**. Pressing
+  refresh yourself always starts the new one.
 * **Search** shows the whole feed as a grid and filters it as you type.
 * **Interests** shows every topic, how many posts it got, and which sources answered.
 

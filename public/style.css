@@ -583,3 +583,25 @@ body.no-scroll { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- finishing the feed ---------- */
+.progress { align-self: center; font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.act.read-btn { width: auto; padding: 0 12px 0 8px; gap: 5px; display: flex; border-radius: 20px; font-size: 14px; font-weight: 600; color: var(--text); }
+.act.read-btn svg { width: 22px; height: 22px; }
+.post.read .post-media > img { opacity: 0.82; }
+.post.read .read-btn span::after { content: " again"; font-weight: 400; color: var(--text-2); }
+.edition-note {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 12px; padding: 12px 14px;
+  border: 1px solid var(--border-soft); border-radius: 12px; font-size: 13px;
+}
+.edition-note b { display: block; font-weight: 600; }
+.edition-note span { color: var(--text-2); }
+.edition-actions { display: flex; gap: 8px; }
+.btn.small { padding: 6px 12px; font-size: 13px; }
+.resume {
+  display: flex; justify-content: space-between; align-items: center; width: calc(100% - 24px);
+  margin: 10px 12px 0; padding: 10px 14px; border-radius: 12px;
+  background: var(--border-soft); font-size: 14px; font-weight: 600; text-align: left;
+}
+.resume span { font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
