@@ -347,7 +347,7 @@ function renderPost(p, { compact = false } = {}) {
   const saved = state.saved.has(p.id);
   const expanded = state.expanded.has(p.id);
   const media = p.image
-    ? `<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" >`
+    ? `<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"${fallbackAttr(p)}>`
     : renderCard(p, t);
   const badge = p.video ? `<span class="badge">▶ Video</span>` : p.audio ? `<span class="badge">🎧 Podcast</span>` : p.wildcard ? `<span class="badge">🎲 Wildcard</span>` : p.repeat ? `<span class="badge">↺ Seen before</span>` : '';
   const sub = p.wildcard
@@ -378,10 +378,15 @@ function renderPost(p, { compact = false } = {}) {
       </div>
       ${p.audio ? `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>` : ''}
       <div class="post-links"><a href="${esc(p.url)}" target="_blank" rel="noopener">Read on ${esc(host(p.url))}</a></div>
+      ${p.imageCredit ? renderCredit(p.imageCredit) : ''}
       <div class="post-time">${longDate(p.publishedAt)}</div>
     </div>
   </article>`;
 }
+
+// A stand-in picture (see src/images.js) for when the post's own won't load.
+const fallbackAttr = (p) => (p.imageFallback?.image ? ` data-fallback="${esc(p.imageFallback.image)}"` : '');
+const renderCredit = (c) => `<div class="post-credit">Picture: <a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.label)}</a> · Wikipedia</div>`;
 
 function renderCard(p, t) {
   return `<div class="post-card" style="${gradVars(t)}"><div class="emoji">${t.emoji}</div><div class="card-title">${esc(p.title)}</div><div class="card-source">${esc(p.source)}</div></div>`;
@@ -426,7 +431,7 @@ function renderSearch() {
     ${posts.length ? '' : `<div class="empty"><h2>No results</h2><p>Nothing in this feed matches “${esc(state.query)}”.</p></div>`}
     <div class="grid">${posts.map((p) => {
       const t = topicOf(p.topic);
-      return `<a class="tile" href="#home" data-action="jump" data-id="${p.id}" style="${gradVars(t)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<div class="tile-text"><span>${esc(p.title)}</span></div><span class="tile-emoji">${t.emoji}</span></a>`;
+      return `<a class="tile" href="#home" data-action="jump" data-id="${p.id}" style="${gradVars(t)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"${fallbackAttr(p)}>` : ''}<div class="tile-text"><span>${esc(p.title)}</span></div><span class="tile-emoji">${t.emoji}</span></a>`;
     }).join('')}</div>`;
 }
 
@@ -822,6 +827,12 @@ document.addEventListener('error', (e) => {
   if (fallback && img.getAttribute('src') !== fallback) {
     delete img.dataset.fallback;
     img.src = fallback;   // the feed's own picture was blocked or broken: use the looked-up one
+    const fp = postFromEl(img);
+    const body = img.closest('.post')?.querySelector('.post-body');
+    if (fp?.imageFallback?.credit && body) {
+      body.querySelector('.post-credit')?.remove();
+      body.querySelector('.post-links')?.insertAdjacentHTML('afterend', renderCredit(fp.imageFallback.credit));
+    }
     return;
   }
   const media = img.closest('.post-media');

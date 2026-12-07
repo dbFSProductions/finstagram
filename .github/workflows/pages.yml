@@ -28,10 +28,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Which posts earlier builds already showed, so each build replaces all of them.
+      # Which posts earlier builds already showed (so each build replaces all of them),
+      # the Wikipedia picture lookups, and recent article captures (so saved posts stay readable).
       - uses: actions/cache@v4
         with:
-          path: .cache/history.json
+          path: |
+            .cache/history.json
+            .cache/images.json
+            public/articles
           key: feed-history-${{ github.run_id }}
           restore-keys: feed-history-
       - run: npm run build

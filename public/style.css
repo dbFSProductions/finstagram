@@ -296,6 +296,8 @@ svg { display: block; }
 .more-btn { color: var(--text-2); }
 .post-links { margin-top: 6px; font-size: 14px; color: var(--text-2); }
 .post-links a { color: var(--text-2); }
+.post-credit { margin-top: 4px; font-size: 11px; color: var(--text-2); opacity: 0.8; }
+.post-credit a { color: inherit; }
 .post-time {
   margin-top: 6px;
   font-size: 10px; letter-spacing: 0.3px; text-transform: uppercase;

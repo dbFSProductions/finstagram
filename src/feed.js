@@ -71,6 +71,7 @@ function normaliseTopic(t) {
   t.emoji = t.emoji || '✨';
   t.gradient = Array.isArray(t.gradient) && t.gradient.length === 2 ? t.gradient : ['#405de6', '#e1306c'];
   t.boost = Array.isArray(t.boost) ? t.boost : [];
+  t.imageQueries = Array.isArray(t.imageQueries) ? t.imageQueries.filter((q) => typeof q === 'string' && q.trim()) : [];
   t.feeds = (t.feeds || []).map((f) => (typeof f === 'string' ? { url: f } : f)).filter(Boolean).map(youtubeFeed).filter((f) => f.url);
   for (const f of t.feeds) {
     if (f.format && !scrapers[f.format]) throw new Error(`Unknown feed format "${f.format}" for ${f.url}. Known: ${Object.keys(scrapers).join(', ')}`);
@@ -440,7 +441,9 @@ export function selectDistinct(topicBuckets, postCount, taken = new Set()) {
 
 // exclude: ids of posts already served (see history.js). They are left out until a
 // topic's feeds have nothing unseen, then used to fill the gap, flagged repeat: true.
-export async function buildFeed({ interestsFile, log = console.error, images = true, now = Date.now(), random = Math.random, exclude = new Set(), postCount: postCountOverride } = {}) {
+// images: false skips every picture lookup; { wiki: false } keeps the Open Graph
+// step but skips Wikipedia. imageCacheFile remembers Wikipedia lookups between builds.
+export async function buildFeed({ interestsFile, log = console.error, images = true, imageCacheFile = null, wikiApi, now = Date.now(), random = Math.random, exclude = new Set(), postCount: postCountOverride } = {}) {
   const cfg = await loadInterests(interestsFile);
   if (postCountOverride > 0) cfg.postCount = Number(postCountOverride);
   const fetchFeed = makeFeedFetcher(log);
@@ -522,7 +525,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
     });
   }
 
-  if (images) posts = await enrichImages(posts, { log });
+  if (images) posts = await enrichImages(posts, { log, topics, cacheFile: imageCacheFile, now, ...(wikiApi ? { wikiApi } : {}), ...(images === true ? {} : images) });
 
   const counts = Object.fromEntries(buckets.map((b) => [b.id, posts.filter((p) => p.topic === b.id).length]));
   const topicSummary = (t) => ({ id: t.id, name: t.name, emoji: t.emoji, gradient: t.gradient, count: counts[t.id] || 0, available: buckets.find((b) => b.id === t.id)?.items.length || 0 });

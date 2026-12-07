@@ -39,7 +39,7 @@ async function rebuild() {
   building = (async () => {
     try {
       const history = await loadHistory(HISTORY_FILE);
-      const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history) });
+      const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history), imageCacheFile: path.join(CACHE_DIR, 'images.json') });
       // A build where every feed failed (only extras left) never replaces a good one.
       if (feed.postCount > 0 || !cached) {
         cached = feed;
