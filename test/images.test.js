@@ -128,3 +128,21 @@ test('relevantHit rejects look-alike pages and prefers the fuller match', async 
   assert.equal(terms.length, 4, 'a short query');
   assert.ok(terms.includes('navier') && terms.includes('stokes'), 'names come first');
 });
+
+test('a small feed thumbnail is upgraded to the Open Graph picture and kept as the fallback', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<html><head><meta property="og:image" content="/big.jpg"></head><body>…</body></html>');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const posts = [{ id: 'w', topic: 't', title: 'x', url: `${base}/story`, image: `${base}/thumb-150.jpg`, imageWeak: true }];
+    await enrichImages(posts, { wiki: false });
+    assert.equal(posts[0].image, `${base}/big.jpg`);
+    assert.equal(posts[0].imageFallback.image, `${base}/thumb-150.jpg`);
+    assert.equal(posts[0].imageWeak, undefined);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

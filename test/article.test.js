@@ -68,3 +68,11 @@ test('fetchArticle pulls a page over HTTP and rejects non-HTML responses', async
     await new Promise((r) => server.close(r));
   }
 });
+
+test('extractArticle swaps lazy-load placeholders for the real picture', () => {
+  const html = `<html><head><title>T</title></head><body><article><h1>T</h1>${PARA.repeat(6)}
+    <figure><img src="data:image/gif;base64,R0lGOD" data-src="https://s.test/real.jpg" alt=""></figure>${PARA}</article></body></html>`;
+  const a = extractArticle(html, 'https://s.test/story');
+  assert.match(a.content, /https:\/\/s\.test\/real\.jpg/);
+  assert.ok(!/data:image/.test(a.content));
+});

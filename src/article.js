@@ -39,12 +39,37 @@ async function readPage(url) {
 // survives as a sibling paragraph. Drop those containers up front.
 const CONSENT_RE = /cookie|consent|gdpr/i;
 
+// Lazy-loading sites put a blank or a tiny placeholder in src and the real
+// picture in data-src / data-lazy-src / srcset. Readability keeps src, so move
+// the real one there first.
+const PLACEHOLDER_SRC = /^data:|blank\.gif|placeholder|spacer|lazy[-_]?load|1x1/i;
+export function lazySource(img) {
+  const lazy = img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.getAttribute('data-original') || img.getAttribute('data-orig-file');
+  const set = img.getAttribute('data-srcset') || img.getAttribute('data-lazy-srcset') || img.getAttribute('srcset');
+  const fromSet = set ? set.split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean).pop() : null; // the widest is usually last
+  return lazy || fromSet || null;
+}
+function promoteLazyImages(document) {
+  for (const img of document.querySelectorAll('img')) {
+    const src = img.getAttribute('src') || '';
+    const real = lazySource(img);
+    if (real && (!src || PLACEHOLDER_SRC.test(src))) img.setAttribute('src', real);
+  }
+  // <noscript><img></noscript> twins of lazy images: Readability drops noscript, so lift the picture out.
+  for (const ns of document.querySelectorAll('noscript')) {
+    const m = /<img[^>]+src\s*=\s*["']([^"']+)["']/i.exec(ns.innerHTML || ns.textContent || '');
+    const prev = ns.previousElementSibling;
+    if (m && prev?.localName === 'img' && PLACEHOLDER_SRC.test(prev.getAttribute('src') || 'data:')) prev.setAttribute('src', m[1]);
+  }
+}
+
 export function extractArticle(html, url) {
   const { document } = parseHTML(html);
   for (const el of document.querySelectorAll('[id], [class]')) {
     if (el === document.body || el === document.documentElement) continue;
     if (CONSENT_RE.test(`${el.getAttribute('id') || ''} ${el.getAttribute('class') || ''}`)) el.remove();
   }
+  promoteLazyImages(document);
   let parsed;
   try { parsed = new Readability(document).parse(); } catch { return null; }
   if (!parsed?.content || (parsed.length || 0) < MIN_TEXT_LENGTH) return null;

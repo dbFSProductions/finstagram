@@ -181,3 +181,13 @@ test('a wildcard that shares every feed with a broad topic still gets its post',
     await mock.close();
   }
 });
+
+test('firstImageFromHtml skips icons and placeholders and reads lazy sources', async () => {
+  const { firstImageFromHtml } = await import('../src/feed.js');
+  const html = `<img src="https://s.test/icon.png" width="16" height="16">
+    <img src="data:image/gif;base64,R0lGOD" data-src="https://s.test/real.jpg">
+    <img src="https://s.test/later.jpg">`;
+  assert.equal(firstImageFromHtml(html), 'https://s.test/real.jpg');
+  assert.equal(firstImageFromHtml('<img src="/blank.gif" srcset="https://s.test/a-400.jpg 400w, https://s.test/a-1200.jpg 1200w">'), 'https://s.test/a-1200.jpg');
+  assert.equal(firstImageFromHtml('<p>no pictures</p>'), null);
+});

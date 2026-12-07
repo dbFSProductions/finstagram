@@ -211,16 +211,27 @@ export function titleKey(title = '') {
 /* ---------- images ---------- */
 
 const BAD_IMAGE = /(feedburner\.com\/~|\/pixel|1x1|spacer|gravatar|emoji|\.svg(\?|$)|doubleclick|stat\.|\/track|blank\.gif|feeds\.wordpress\.com\/.*\/i\/)/i;
-const IMG_TAG = /<img[^>]+src\s*=\s*["']([^"']+)["'][^>]*>/i;
+const IMG_TAGS = /<img\b[^>]*>/gi;
+const attr = (tag, name) => {
+  const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
+  return m ? (m[1] ?? m[2] ?? m[3]).replace(/&amp;/g, '&') : null;
+};
 
-function firstImageFromHtml(html = '') {
-  const m = String(html).match(IMG_TAG);
-  if (!m) return null;
-  const tag = m[0];
-  const w = tag.match(/width\s*=\s*["']?(\d+)/i);
-  const h = tag.match(/height\s*=\s*["']?(\d+)/i);
-  if ((w && Number(w[1]) < 100) || (h && Number(h[1]) < 100)) return null;
-  return m[1];
+// The first real picture in an item's HTML: skips icons, tracking pixels and
+// lazy-load placeholders (reading data-src / srcset for the real one).
+export function firstImageFromHtml(html = '') {
+  for (const [tag] of String(html).matchAll(IMG_TAGS)) {
+    const w = Number(attr(tag, 'width'));
+    const h = Number(attr(tag, 'height'));
+    if ((w && w < 100) || (h && h < 100)) continue;
+    let src = attr(tag, 'src') || '';
+    if (!src || /^data:/i.test(src) || /blank\.gif|placeholder|spacer|lazy[-_]?load/i.test(src)) {
+      const set = attr(tag, 'data-srcset') || attr(tag, 'srcset');
+      src = attr(tag, 'data-src') || attr(tag, 'data-lazy-src') || (set ? set.split(',').map((c) => c.trim().split(/\s+/)[0]).pop() : '') || '';
+    }
+    if (/^https?:\/\//i.test(src) && !BAD_IMAGE.test(src)) return src;
+  }
+  return null;
 }
 
 function pickImage(item) {
@@ -233,15 +244,22 @@ function pickImage(item) {
     const a = m?.$ || m || {};
     if (a.url && (!a.medium || a.medium === 'image') && !/^video|^audio/i.test(a.type || '')) candidates.push(a.url);
   }
+  const thumbs = [];
   for (const m of item.mediaThumbnail || []) {
     const a = m?.$ || m || {};
-    if (a.url) candidates.push(a.url);
+    if (a.url) thumbs.push({ url: a.url, width: Number(a.width) || 0 });
   }
+  // Largest thumbnail first; a small one is only a stopgap (see weak below).
+  thumbs.sort((x, y) => y.width - x.width);
+  candidates.push(...thumbs.map((t) => t.url));
   if (item.itunesImage?.$?.href) candidates.push(item.itunesImage.$.href);
   if (typeof item.itunesImage === 'string') candidates.push(item.itunesImage);
   const fromHtml = firstImageFromHtml(item.contentEncoded) || firstImageFromHtml(item.content) || firstImageFromHtml(item.summary);
   if (fromHtml) candidates.push(fromHtml);
-  return candidates.find((u) => /^https?:\/\//i.test(u) && !BAD_IMAGE.test(u)) || null;
+  const url = candidates.find((u) => /^https?:\/\//i.test(u) && !BAD_IMAGE.test(u)) || null;
+  // A feed whose only picture is a small thumbnail: the article's own Open Graph image is usually far better.
+  const thumb = thumbs.find((t) => t.url === url);
+  return { url, weak: Boolean(thumb && thumb.width && thumb.width < 400) };
 }
 
 /* ---------- normalisation ---------- */
@@ -311,7 +329,7 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = []
     summary,
     url: link,
     // YouTube's media:content is the player, not a picture: use the video's thumbnail.
-    image: video ? `https://i.ytimg.com/vi/${video}/hqdefault.jpg` : pickImage(item),
+    ...(video ? { image: `https://i.ytimg.com/vi/${video}/hqdefault.jpg` } : (({ url, weak }) => ({ image: url, ...(weak ? { imageWeak: true } : {}) }))(pickImage(item))),
     ...(video ? { video: { youtube: video } } : {}),
     author,
     audio,
@@ -526,6 +544,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   }
 
   if (images) posts = await enrichImages(posts, { log, topics, cacheFile: imageCacheFile, now, ...(wikiApi ? { wikiApi } : {}), ...(images === true ? {} : images) });
+  for (const p of posts) delete p.imageWeak;
 
   const counts = Object.fromEntries(buckets.map((b) => [b.id, posts.filter((p) => p.topic === b.id).length]));
   const topicSummary = (t) => ({ id: t.id, name: t.name, emoji: t.emoji, gradient: t.gradient, count: counts[t.id] || 0, available: buckets.find((b) => b.id === t.id)?.items.length || 0 });

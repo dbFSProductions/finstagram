@@ -209,15 +209,21 @@ export async function enrichImages(posts, { log = () => {}, topics = [], cacheFi
   const real = posts.filter((p) => !p.kind && /^https?:\/\//.test(p.url));
 
   // 2. Open Graph.
-  const og = real.filter((p) => !p.image && !SKIP_HOSTS.test(safeHost(p.url)));
+  const og = real.filter((p) => (!p.image || p.imageWeak) && !SKIP_HOSTS.test(safeHost(p.url)));
   if (og.length) {
     log(`Looking up preview images for ${og.length} posts…`);
     let found = 0;
     await pool(og, CONCURRENCY, async (post) => {
       const page = await readHead(post.url);
       const img = page && extractOgImage(page.html, page.finalUrl);
-      if (img && !GENERIC_OG.test(img)) { post.image = img; found++; }
+      if (img && !GENERIC_OG.test(img) && img !== post.image) {
+        // A small feed thumbnail is kept as the backup for the bigger picture.
+        if (post.image) post.imageFallback = { image: post.image };
+        post.image = img;
+        found++;
+      }
     });
+    for (const p of og) delete p.imageWeak;
     log(`  found ${found}/${og.length}`);
   }
   if (!wiki) return posts;
@@ -271,7 +277,7 @@ export async function enrichImages(posts, { log = () => {}, topics = [], cacheFi
       post.imageCredit = choice.credit;
       used.add(choice.image);
       filled++;
-    } else if (choice.image !== post.image) {
+    } else if (choice.image !== post.image && !post.imageFallback) {
       post.imageFallback = { image: choice.image, credit: choice.credit };
     }
   }
