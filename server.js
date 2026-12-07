@@ -7,7 +7,7 @@ import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFeed } from './src/feed.js';
+import { buildFeed, postId } from './src/feed.js';
 import { fetchArticle } from './src/article.js';
 import { loadHistory, excludeSet, recordServed, saveHistory } from './src/history.js';
 
@@ -21,6 +21,7 @@ const HISTORY_FILE = path.join(CACHE_DIR, 'history.json');   // every post ever 
 
 let cached = null;      // last good feed
 let building = null;    // in-flight build promise
+let servedIds = {};     // every post id handed out recently (history.json), for the reader allowlist
 
 async function loadDiskCache() {
   try {
@@ -39,11 +40,14 @@ async function rebuild() {
     try {
       const history = await loadHistory(HISTORY_FILE);
       const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history) });
-      if (feed.posts.length || !cached) {
+      // A build where every feed failed (only extras left) never replaces a good one.
+      if (feed.postCount > 0 || !cached) {
         cached = feed;
         await fs.mkdir(CACHE_DIR, { recursive: true });
-        await fs.writeFile(CACHE_FILE, JSON.stringify(feed));
-        await saveHistory(HISTORY_FILE, recordServed(history, feed));
+        await fs.writeFile(`${CACHE_FILE}.tmp`, JSON.stringify(feed));
+        await fs.rename(`${CACHE_FILE}.tmp`, CACHE_FILE);
+        servedIds = recordServed(history, feed).served;
+        await saveHistory(HISTORY_FILE, history);
       }
       return cached;
     } finally {
@@ -87,14 +91,13 @@ function hostOf(url) {
 }
 
 // Only fetch pages the feed itself pointed at: a post in the current feed, or
-// (for saved posts that have since rotated out) a host one of the sources uses.
+// a post served in an earlier build (saved or liked, since rotated out). A post
+// id is a hash of its URL, so the pair proves the URL is one we handed out.
 function allowedArticleUrl(id, url) {
   const post = id && cached?.posts.find((p) => p.id === id);
   if (post) return post.url;
-  if (!/^https?:\/\//i.test(url || '')) return null;
-  const host = hostOf(url);
-  const known = new Set([...(cached?.posts || []).map((p) => hostOf(p.url)), ...(cached?.sources?.ok || []).map((s) => hostOf(s.url))]);
-  return host && known.has(host) ? url : null;
+  if (!id || !servedIds[id] || !/^https?:\/\//i.test(url || '')) return null;
+  return postId(url) === id || postId(url, { keepHash: true }) === id ? url : null;
 }
 
 function getArticle(url) {
@@ -124,6 +127,7 @@ app.get('/api/health', (_req, res) => {
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 await loadDiskCache();
+servedIds = (await loadHistory(HISTORY_FILE)).served;
 app.listen(PORT, () => {
   console.log(`Finstagram → http://localhost:${PORT}`);
   if (!isFresh(cached)) rebuild().catch((e) => console.error('initial build failed:', e.message));

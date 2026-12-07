@@ -151,14 +151,16 @@ function asText(v) {
   return String(v);
 }
 
+const codePoint = (n, raw) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : raw);
+
 export function stripHtml(html = '') {
   return asText(html)
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<br\s*\/?>|<\/(?:p|div|li|h\d|tr|blockquote|section|figcaption)>/gi, ' ')
     .replace(/<[^>]+>/g, '')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (m, n) => codePoint(Number(n), m))
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => codePoint(parseInt(n, 16), m))
     .replace(/&([a-z]+);/gi, (m, e) => ENTITIES[e.toLowerCase()] ?? m)
     .replace(/\s+/g, ' ')
     .trim();
@@ -195,8 +197,14 @@ export function canonicalUrl(url = '', { keepHash = false } = {}) {
   }
 }
 
-function titleKey(title = '') {
-  return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80);
+// A post's id: a short hash of its canonical URL.
+export function postId(url, { keepHash = false } = {}) {
+  return createHash('sha1').update(canonicalUrl(url, { keepHash })).digest('hex').slice(0, 12);
+}
+
+// Unicode-aware, so a title in Chinese doesn't collapse to "" and collide with every other one.
+export function titleKey(title = '') {
+  return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 80);
 }
 
 /* ---------- images ---------- */
@@ -281,7 +289,7 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = []
   const published = dateStr ? new Date(dateStr) : null;
   const publishedAt = published && !Number.isNaN(published.getTime()) ? published.toISOString() : null;
   const author = stripHtml(item.creator || item.dcCreator || item.author || '').slice(0, 120) || null;
-  const audio = item.enclosure?.url && /^audio\//i.test(item.enclosure.type || '') ? item.enclosure.url : null;
+  const audio = item.enclosure?.url && /^audio\//i.test(item.enclosure.type || '') && /^https?:\/\//i.test(item.enclosure.url) ? item.enclosure.url : null;
   const haystack = `${title} ${summary}`;
   if (Array.isArray(feedDef.include) && feedDef.include.length && !hasKeyword(haystack, feedDef.include)) return null;
   if (Array.isArray(feedDef.exclude) && feedDef.exclude.length && hasKeyword(haystack, feedDef.exclude)) return null;
@@ -294,7 +302,7 @@ function normaliseItem(item, feedDef, topic, parsed, now, mute = [], unmute = []
   const score = -ageHours / 24 + Math.min(boostHits, 3) * 1.25 + (official ? OFFICIAL_BONUS : 0);
 
   return {
-    id: createHash('sha1').update(canonicalUrl(link, { keepHash: /^#./.test(new URL(link).hash) && Boolean(feedDef.format) })).digest('hex').slice(0, 12),
+    id: postId(link, { keepHash: /^#./.test(new URL(link).hash) && Boolean(feedDef.format) }),
     topic: topic.id,
     source: sourceName(feedDef, parsed),
     sourceUrl: parsed?.link || feedDef.url,
@@ -391,6 +399,43 @@ export function selectPosts(topicBuckets, postCount) {
   return interleave(lanes).slice(0, postCount);
 }
 
+// The keys two posts are judged the same story by: URL hash, and title when it has one.
+function dedupeKeys(p) {
+  const t = titleKey(p.title);
+  return t ? [`u:${p.id}`, `t:${t}`] : [`u:${p.id}`];
+}
+
+// selectPosts, but never picking a story already in `taken` (which it updates).
+// Topics claim posts in priority order; a topic that loses posts to an earlier
+// one has its shortfall handed out again on the next pass.
+export function selectDistinct(topicBuckets, postCount, taken = new Set()) {
+  const free = (p) => !dedupeKeys(p).some((k) => taken.has(k));
+  const chosen = new Map(topicBuckets.map((b) => [b.id, []]));
+  let total = 0;
+  for (let pass = 0; pass < 6 && total < postCount; pass++) {
+    const avail = topicBuckets.map((b) => ({ ...b, items: b.items.filter(free) }));
+    const quota = allocateQuotas(avail, postCount - total);
+    let gained = 0;
+    for (const b of avail) {
+      const want = quota.get(b.id) || 0;
+      if (!want) continue;
+      const ranked = [...b.items].sort((x, y) => y.score - x.score);
+      for (const p of roundRobinBySource(ranked.filter(free), want)) {
+        if (!free(p)) continue;
+        dedupeKeys(p).forEach((k) => taken.add(k));
+        chosen.get(b.id).push(p);
+        gained++;
+      }
+    }
+    total += gained;
+    if (!gained) break;
+  }
+  const lanes = topicBuckets
+    .map((b) => ({ id: b.id, items: chosen.get(b.id).sort((x, y) => y.score - x.score) }))
+    .map((l) => ({ ...l, items: roundRobinBySource(l.items, l.items.length), weight: l.items.length }));
+  return interleave(lanes).slice(0, postCount);
+}
+
 /* ---------- main entry ---------- */
 
 // exclude: ids of posts already served (see history.js). They are left out until a
@@ -400,8 +445,6 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   if (postCountOverride > 0) cfg.postCount = Number(postCountOverride);
   const fetchFeed = makeFeedFetcher(log);
   const cutoff = now - cfg.maxAgeDays * 864e5;
-  const seenUrl = new Set();
-  const seenTitle = new Set();
   const sources = { ok: [], failed: [] };
 
   // One wildcard interest per build, drawn from the intersections in interests.json.
@@ -429,40 +472,47 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
     }),
   );
 
-  // Cross-topic dedupe, first topic wins (topic order in interests.json is priority order).
+  // Within a topic, the same story from two of its feeds counts once.
   for (const b of buckets) {
+    const seen = new Set();
     b.items = b.items.filter((p) => {
-      const u = p.id; // hash of the canonical URL
-      const t = titleKey(p.title);
-      if (seenUrl.has(u) || seenTitle.has(t)) return false;
-      seenUrl.add(u);
-      seenTitle.add(t);
+      const keys = dedupeKeys(p);
+      if (keys.some((k) => seen.has(k))) return false;
+      keys.forEach((k) => seen.add(k));
       return true;
     });
   }
 
-  // Unseen posts first; previously served ones only fill whatever is left.
+  // Across topics, duplicates are settled as posts are picked, not up front: a broad
+  // topic that merely *carries* a story no longer hides it from a narrower topic or
+  // the wildcard that would actually show it.
+  const taken = new Set();
   const asRepeat = (p) => ({ ...p, repeat: true });
   const unseen = buckets.map((b) => ({ ...b, items: b.items.filter((p) => !exclude.has(p.id)) }));
   const seen = buckets.map((b) => ({ ...b, items: b.items.filter((p) => exclude.has(p.id)) }));
   const notWild = (b) => b.id !== wild?.id;
-  let posts = selectPosts(unseen.filter(notWild), cfg.postCount);
+  // Unseen posts first; previously served ones only fill whatever is left.
+  let posts = selectDistinct(unseen.filter(notWild), cfg.postCount, taken);
   if (posts.length < cfg.postCount) {
-    posts.push(...selectPosts(seen.filter(notWild), cfg.postCount - posts.length).map(asRepeat));
+    posts.push(...selectDistinct(seen.filter(notWild), cfg.postCount - posts.length, taken).map(asRepeat));
   }
   const postCount = posts.length;
   const repeats = posts.filter((p) => p.repeat).length;
-  const wildBucket = wild && (unseen.find((b) => b.id === wild.id)?.items.length
-    ? unseen.find((b) => b.id === wild.id)
-    : { ...seen.find((b) => b.id === wild.id), items: (seen.find((b) => b.id === wild.id)?.items || []).map(asRepeat) });
+  let wildPicks = [];
+  if (wild) {
+    const fresh = unseen.find((b) => b.id === wild.id);
+    wildPicks = selectDistinct([fresh], cfg.wildcards.slots, taken);
+    if (wildPicks.length < cfg.wildcards.slots) {
+      wildPicks.push(...selectDistinct([seen.find((b) => b.id === wild.id)], cfg.wildcards.slots - wildPicks.length, taken).map(asRepeat));
+    }
+  }
 
   // Extras ride along on top of the 40: a wildcard post or two, and a card per configured app.
   // They land past the first couple of posts, never at the very top.
   const slot = () => Math.min(posts.length, 2 + Math.floor(random() * Math.max(1, Math.min(posts.length - 1, 10))));
-  if (wildBucket?.items.length) {
+  if (wildPicks.length) {
     const between = wild.between.map((id) => cfg.topics.find((t) => t.id === id).name);
-    const extras = roundRobinBySource([...wildBucket.items].sort((a, b) => b.score - a.score), cfg.wildcards.slots);
-    for (const p of extras) posts.splice(slot(), 0, { ...p, wildcard: { between, why: wild.why } });
+    for (const p of wildPicks) posts.splice(slot(), 0, { ...p, wildcard: { between, why: wild.why } });
   }
   for (const card of cfg.cards) {
     const msg = card.messages.length ? pick(card.messages, random) : { title: card.name, text: '' };

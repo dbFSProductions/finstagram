@@ -130,3 +130,54 @@ test('buildFeed pulls mock feeds end to end', async () => {
     await mock.close();
   }
 });
+
+test('titleKey keeps non-Latin titles distinct', async () => {
+  const { titleKey } = await import('../src/feed.js');
+  assert.notEqual(titleKey('道可道，非常道'), '');
+  assert.notEqual(titleKey('道可道，非常道'), titleKey('學而時習之'));
+  assert.equal(titleKey('Hello, World!'), titleKey('hello world'));
+});
+
+test('stripHtml leaves out-of-range numeric entities alone instead of throwing', () => {
+  assert.equal(stripHtml('a &#99999999; b &#233;'), 'a &#99999999; b é');
+});
+
+test('selectDistinct settles duplicates at pick time, so a narrower topic keeps what a broad one passed over', async () => {
+  const { selectDistinct } = await import('../src/feed.js');
+  const mk = (id, score, source = 's') => ({ id, title: `Story ${id}`, source, score });
+  const shared = [mk('a', 5), mk('b', 4), mk('c', 3), mk('d', 2)];
+  const buckets = [
+    { id: 'broad', weight: 1, items: [...shared, mk('x', 9, 't'), mk('y', 8, 't')] },
+    { id: 'narrow', weight: 1, items: shared },
+  ];
+  const taken = new Set();
+  const posts = selectDistinct(buckets, 4, taken);
+  assert.equal(posts.length, 4);
+  assert.equal(new Set(posts.map((p) => p.id)).size, 4, 'no story twice');
+  assert.ok(posts.filter((p) => shared.includes(p)).length >= 2, 'the narrow topic filled its two slots from the shared pool');
+  // A wildcard drawing on the same feeds still finds something left over.
+  const wild = selectDistinct([{ id: 'wild', weight: 1, items: shared }], 1, taken);
+  assert.equal(wild.length, 1);
+  assert.ok(!posts.includes(wild[0]));
+});
+
+test('a wildcard that shares every feed with a broad topic still gets its post', async () => {
+  const mock = await startMockFeeds();
+  try {
+    const fsp = await import('node:fs/promises');
+    const cfg = JSON.parse(await fsp.readFile(mock.interestsFile, 'utf8'));
+    const ai = cfg.topics.find((t) => t.id === 'ai');
+    cfg.topics = [ai];
+    cfg.postCount = 3;
+    cfg.cards = [];
+    cfg.wildcards = { slots: 1, topics: [{ id: 'wild-ai', name: 'Wild AI', between: ['ai'], feeds: ai.feeds }] };
+    await fsp.writeFile(mock.interestsFile, JSON.stringify(cfg));
+    const feed = await buildFeed({ interestsFile: mock.interestsFile, images: false, log: () => {}, random: () => 0 });
+    assert.equal(feed.postCount, 3);
+    const wild = feed.posts.filter((p) => p.wildcard);
+    assert.equal(wild.length, 1, 'wildcard is not starved by the topic it shares feeds with');
+    assert.equal(new Set(feed.posts.map((p) => p.id)).size, feed.posts.length, 'and it is not a duplicate');
+  } finally {
+    await mock.close();
+  }
+});

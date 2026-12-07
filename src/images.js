@@ -40,7 +40,10 @@ export function extractOgImage(html, baseUrl) {
   }
   const raw = found.og || found.tw;
   if (!raw) return null;
-  try { return new URL(raw.trim(), baseUrl).toString(); } catch { return null; }
+  try {
+    const u = new URL(raw.trim().replace(/&amp;/g, '&'), baseUrl);
+    return /^https?:$/.test(u.protocol) ? u.toString() : null;
+  } catch { return null; }
 }
 
 export async function enrichImages(posts, { log = () => {} } = {}) {

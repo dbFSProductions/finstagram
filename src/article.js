@@ -71,10 +71,19 @@ export async function fetchArticle(url) {
 // Static builds have no server to extract on demand, so capture every post's
 // article at build time as <dir>/<post id>.json. Best effort: a page that
 // can't be read is skipped and the app falls back to the original link.
-export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6 } = {}) {
-  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url)); // videos play in place, no article to capture
-  await fs.rm(dir, { recursive: true, force: true });
+// Captures are kept for KEEP_DAYS (so a post saved from an earlier build can
+// still be read, when the directory is carried between builds) and never refetched.
+const KEEP_DAYS = 14;
+export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6, now = Date.now() } = {}) {
   await fs.mkdir(dir, { recursive: true });
+  const have = new Set();
+  for (const name of await fs.readdir(dir)) {
+    const file = path.join(dir, name);
+    const { mtimeMs } = await fs.stat(file);
+    if (now - mtimeMs > KEEP_DAYS * 864e5) await fs.rm(file, { force: true });
+    else have.add(name);
+  }
+  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url) && !have.has(`${p.id}.json`)); // videos play in place, no article to capture
   log(`Capturing articles for ${todo.length} posts…`);
   let idx = 0;
   let captured = 0;

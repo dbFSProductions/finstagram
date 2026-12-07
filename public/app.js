@@ -37,7 +37,7 @@ const state = {
   loadedAt: 0,
   topicFilter: null,
   query: '',
-  likes: new Set(load(STORE_LIKES, [])),
+  likes: new Map(),   // id -> post snapshot, so a like outlives the feed it came from
   saved: new Map(Object.entries(load(STORE_SAVED, {}))),
   seenTopics: new Set(load(STORE_SEEN, [])),
   expanded: new Set(),
@@ -46,9 +46,27 @@ const state = {
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
 }
+// Likes used to be stored as a bare array of ids; those are upgraded to
+// snapshots once the feed they belong to has loaded (see migrateLikes).
+let legacyLikeIds = [];
+{
+  const raw = load(STORE_LIKES, {});
+  if (Array.isArray(raw)) legacyLikeIds = raw;
+  else for (const [id, p] of Object.entries(raw || {})) if (p && p.id) state.likes.set(id, p);
+}
+function migrateLikes(feed) {
+  if (!legacyLikeIds.length) return;
+  for (const id of legacyLikeIds) {
+    const p = feed.posts.find((x) => x.id === id);
+    if (p && !state.likes.has(id)) state.likes.set(id, p);
+  }
+  legacyLikeIds = [];
+  persist();
+}
+
 function persist() {
   try {
-    localStorage.setItem(STORE_LIKES, JSON.stringify([...state.likes]));
+    localStorage.setItem(STORE_LIKES, JSON.stringify(Object.fromEntries(state.likes)));
     localStorage.setItem(STORE_SAVED, JSON.stringify(Object.fromEntries(state.saved)));
     localStorage.setItem(STORE_SEEN, JSON.stringify([...state.seenTopics]));
   } catch { /* private mode etc. */ }
@@ -67,8 +85,9 @@ const gradVars = (t) => `--g1:${t.gradient[0]};--g2:${t.gradient[1]}`;
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 function timeAgo(iso) {
-  if (!iso) return '';
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  const t = Date.parse(iso || '');
+  if (Number.isNaN(t)) return '';
+  const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return 'now';
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
@@ -76,8 +95,8 @@ function timeAgo(iso) {
   return `${Math.floor(s / 86400 / 7)}w`;
 }
 function longDate(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
+  const d = new Date(iso || '');
+  if (Number.isNaN(d.getTime())) return '';
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
@@ -106,20 +125,27 @@ function nextBuild(feed) {
 const refreshLabel = () => (state.feedSource === 'static' ? 'Check for new posts' : 'Pull fresh posts');
 
 /* ---------- data ---------- */
+let feedRequest = 0;
 async function loadFeed({ refresh = false } = {}) {
+  const req = ++feedRequest;
   state.loading = true;
   state.error = null;
   render();
   $refresh.classList.add('spinning');
   const errors = [];
-  for (const base of FEED_URLS) {
+  // Once the live server has answered, a failed refresh keeps the current feed
+  // rather than quietly swapping in whatever stale feed.json sits on disk.
+  const urls = state.feedSource === 'api' ? FEED_URLS.filter((u) => u.startsWith('api')) : FEED_URLS;
+  for (const base of urls) {
     const url = refresh && base.startsWith('api') ? `${base}?refresh=1&_=${Date.now()}` : `${base}?_=${Date.now()}`;
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error(`${base}: HTTP ${res.status}`);
       const feed = await res.json();
+      if (req !== feedRequest) return; // a newer load is under way
       if (!Array.isArray(feed.posts)) throw new Error(`${base}: not a feed`);
       state.feed = feed;
+      migrateLikes(feed);
       state.feedSource = base.startsWith('api') ? 'api' : 'static';
       state.loadedAt = Date.now();
       onNewFeed(feed, { announce: refresh });
@@ -129,14 +155,17 @@ async function loadFeed({ refresh = false } = {}) {
       $refresh.setAttribute('aria-label', refreshLabel());
       render();
       updateAppIfStale(feed);
+      for (const sp of state.saved.values()) keepArticle(sp); // older saves made before articles were kept
       return;
     } catch (e) {
       errors.push(e.message);
     }
   }
+  if (req !== feedRequest) return;
   state.loading = false;
   state.error = errors.join('\n');
   $refresh.classList.remove('spinning');
+  if (state.feed) toast("Couldn't refresh · showing the feed you already had", 3200);
   render();
 }
 
@@ -205,14 +234,21 @@ async function checkStaticFeed({ silent }) {
 
 // A home-screen web app resumes the page it had rather than reloading, and
 // Safari caches app.js besides, so a new build can sit unseen for days. The
-// build stamps a fingerprint of app.js into feed.json; when it stops matching
-// the script that is running, refetch past the cache and reload, once.
+// build stamps a fingerprint of the front end into feed.json; when it stops
+// matching what is running, refetch past the cache and reload, once.
+// Keep in step with appVersion() in scripts/build.js: sha1 of the three files'
+// sha1 hex digests, in this order.
+const APP_FILES = ['app.js', 'style.css', 'index.html'];
 async function runningAppVersion() {
   if (state.appVersion) return state.appVersion;
   try {
-    const buf = await (await fetch(import.meta.url)).arrayBuffer();
-    const digest = await crypto.subtle.digest('SHA-1', buf);
-    state.appVersion = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+    const hex = async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const parts = await Promise.all(APP_FILES.map(async (f) => {
+      const res = await fetch(new URL(f, import.meta.url));
+      if (!res.ok) throw new Error(f);
+      return hex(await res.arrayBuffer());
+    }));
+    state.appVersion = (await hex(new TextEncoder().encode(parts.join('')))).slice(0, 12);
   } catch { /* no crypto.subtle (plain http on a LAN): skip the check */ }
   return state.appVersion;
 }
@@ -226,7 +262,7 @@ async function updateAppIfStale(feed) {
   if (reloadedFor === feed.appVersion) return false;
   try { sessionStorage.setItem(STORE_RELOADED, feed.appVersion); } catch { /* private mode */ }
   toast('Updating Finstagram…', 5000);
-  await Promise.all(['app.js', 'style.css', location.pathname].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
+  await Promise.all([...APP_FILES.map((f) => new URL(f, import.meta.url).href), location.pathname].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
   location.reload();
   return true;
 }
@@ -340,7 +376,7 @@ function renderPost(p, { compact = false } = {}) {
       <div class="post-caption"><b>${esc(p.source)}</b> <a href="${esc(p.url)}" data-action="open" class="title">${esc(p.title)}</a>
         ${p.summary ? `<div class="summary ${expanded ? '' : 'clamped'}">${esc(p.summary)}</div>${p.summary.length > 110 && !expanded ? `<button class="more-btn" data-action="expand">more</button>` : ''}` : ''}
       </div>
-      ${p.audio && expanded ? `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>` : ''}
+      ${p.audio ? `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>` : ''}
       <div class="post-links"><a href="${esc(p.url)}" target="_blank" rel="noopener">Read on ${esc(host(p.url))}</a></div>
       <div class="post-time">${longDate(p.publishedAt)}</div>
     </div>
@@ -374,7 +410,7 @@ function renderPracticeCard(p) {
 
 function renderCollection(kind) {
   const posts = kind === 'liked'
-    ? state.feed.posts.filter((p) => state.likes.has(p.id))
+    ? [...state.likes.values()].reverse()
     : [...state.saved.values()].reverse();
   const title = kind === 'liked' ? 'Posts you liked' : 'Saved';
   if (!posts.length) {
@@ -428,12 +464,12 @@ function postFromEl(el) {
   const art = el.closest('.post');
   if (!art) return null;
   const id = art.dataset.id;
-  return state.feed.posts.find((p) => p.id === id) || state.saved.get(id) || null;
+  return state.feed.posts.find((p) => p.id === id) || state.saved.get(id) || state.likes.get(id) || null;
 }
 
 function toggleLike(p, { force } = {}) {
   const on = force ?? !state.likes.has(p.id);
-  if (on) state.likes.add(p.id); else state.likes.delete(p.id);
+  if (on) state.likes.set(p.id, p); else state.likes.delete(p.id);
   persist();
   const art = document.getElementById(`post-${p.id}`);
   if (!art) return;
@@ -441,13 +477,16 @@ function toggleLike(p, { force } = {}) {
   btn.classList.toggle('on', on);
   btn.setAttribute('aria-pressed', String(on));
   let likes = art.querySelector('.post-likes');
+  if (state.view === 'liked' && !on) return render();
   if (on && !likes) art.querySelector('.post-body').insertAdjacentHTML('afterbegin', '<div class="post-likes">Liked by you</div>');
   if (!on && likes) likes.remove();
   if (on) {
-    const big = art.querySelector('.big-heart');
-    big.classList.remove('pop');
-    void big.offsetWidth;
-    big.classList.add('pop');
+    const big = art.querySelector('.big-heart'); // gone while a video is playing in place
+    if (big) {
+      big.classList.remove('pop');
+      void big.offsetWidth;
+      big.classList.add('pop');
+    }
   }
 }
 
@@ -455,6 +494,7 @@ function toggleSave(p) {
   const on = !state.saved.has(p.id);
   if (on) state.saved.set(p.id, p); else state.saved.delete(p.id);
   persist();
+  if (on) keepArticle(p); else articleStore.del(p.id);
   const art = document.getElementById(`post-${p.id}`);
   const btn = art?.querySelector('.act.save');
   btn?.classList.toggle('on', on);
@@ -596,9 +636,50 @@ async function openReader(p) {
   $reader.querySelector('#reader-byline').textContent = byline.join(' · ');
 }
 
+// Saved posts keep their own copy of the article in IndexedDB, so they stay
+// readable after the post rotates out of the feed (or the static build that
+// captured it is replaced), and offline.
+const articleStore = (() => {
+  let dbp = null;
+  const db = () => (dbp ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open('finsta', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('articles');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }));
+  const run = (mode, fn) => db().then((d) => new Promise((resolve, reject) => {
+    const tx = d.transaction('articles', mode);
+    const r = fn(tx.objectStore('articles'));
+    tx.oncomplete = () => resolve(r?.result);
+    tx.onerror = () => reject(tx.error);
+  }));
+  return {
+    get: (id) => run('readonly', (s) => s.get(id)).catch(() => undefined),
+    put: (id, a) => run('readwrite', (s) => s.put(a, id)).catch(() => {}),
+    del: (id) => run('readwrite', (s) => s.delete(id)).catch(() => {}),
+  };
+})();
+
+async function keepArticle(p) {
+  if (p.video || p.kind) return;
+  try {
+    if (await articleStore.get(p.id)) return;
+    const a = await fetchArticleRemote(p);
+    if (state.saved.has(p.id)) await articleStore.put(p.id, a);
+  } catch { /* the reader will try again when it's opened */ }
+}
+
+async function loadArticle(p) {
+  const kept = await articleStore.get(p.id);
+  if (kept) return kept;
+  const a = await fetchArticleRemote(p);
+  if (state.saved.has(p.id)) articleStore.put(p.id, a);
+  return a;
+}
+
 // Live server first; on a static host (no API, the 404 comes back as HTML)
 // use the copy captured by `npm run build` under articles/.
-async function loadArticle(p) {
+async function fetchArticleRemote(p) {
   const res = await fetch(`api/article?id=${encodeURIComponent(p.id)}&url=${encodeURIComponent(p.url)}`, { cache: 'no-store' });
   if (/json/i.test(res.headers.get('content-type') || '')) {
     const data = await res.json();
@@ -651,6 +732,7 @@ function onMediaClick(e, p) {
     toggleLike(p, { force: true });
     return;
   }
+  clearTimeout(tapTimer); // a pending single tap on another post is dropped, not opened late
   lastTapId = p.id;
   tapTimer = setTimeout(() => { tapTimer = null; open(p); }, 260);
 }
@@ -690,9 +772,8 @@ document.addEventListener('click', (e) => {
   if (action === 'media') return onMediaClick(e, p);
   if (action === 'expand') {
     state.expanded.add(p.id);
-    el.previousElementSibling.classList.remove('clamped');
+    el.previousElementSibling?.classList.remove('clamped');
     el.remove();
-    if (p.audio) el.closest('.post-body').querySelector('.post-caption').insertAdjacentHTML('afterend', `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>`);
   }
 });
 
@@ -737,12 +818,18 @@ document.addEventListener('load', (e) => {
 document.addEventListener('error', (e) => {
   const img = e.target;
   if (img.tagName !== 'IMG') return;
+  const fallback = img.dataset.fallback;
+  if (fallback && img.getAttribute('src') !== fallback) {
+    delete img.dataset.fallback;
+    img.src = fallback;   // the feed's own picture was blocked or broken: use the looked-up one
+    return;
+  }
   const media = img.closest('.post-media');
   const p = postFromEl(img);
-  if (media && p) {
+  if (media && p && !img.classList.contains('reader-hero')) {
     media.classList.add('square');
-    media.innerHTML = renderCard(p, topicOf(p.topic)) + `<div class="big-heart">${I.heartFill}</div>`;
-  } else if (img.closest('.tile')) {
+    img.outerHTML = renderCard(p, topicOf(p.topic));   // keeps the play button, badges and heart
+  } else if (img.closest('.tile') || img.classList.contains('reader-hero')) {
     img.remove();
   }
 }, true);
