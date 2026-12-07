@@ -8,10 +8,12 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import Parser from 'rss-parser';
 import { enrichImages } from './images.js';
-import { scrapers, youtubeFeedUrl, youtubeId } from './scrapers.js';
+import { scrapers, youtubeFeedUrl, youtubeId, youtubeChannelId } from './scrapers.js';
 
 const USER_AGENT = 'Finstagram/0.1 (+personal feed reader; RSS)';
 const FEED_TIMEOUT_MS = 15000;
+const FEED_CONCURRENCY = 12;   // feeds fetched at once, so a build doesn't open 130 connections together
+const RETRY_DELAY_MS = 1500;
 const MAX_ITEMS_PER_FEED = 40;   // kept per feed, counted after include/exclude/mute filters
 const MAX_SCAN_PER_FEED = 300;   // raw entries looked at per feed
 const SUMMARY_MAX = 320;
@@ -45,11 +47,18 @@ export async function loadInterests(file = path.resolve('interests.json')) {
   cfg.unmute = Array.isArray(cfg.unmute) ? cfg.unmute.filter(Boolean) : [];
   cfg.topics.forEach(normaliseTopic);
   const ids = new Set(cfg.topics.map((t) => t.id));
+  // Two topics with one id would silently share quotas and counts: refuse, naming them.
+  const allIds = [...cfg.topics, ...(Array.isArray(cfg.wildcards?.topics) ? cfg.wildcards.topics : [])].map((t) => t?.id);
+  const dupes = [...new Set(allIds.filter((id, i) => id && allIds.indexOf(id) !== i))];
+  if (dupes.length) throw new Error(`${file}: topic ids must be unique across topics and wildcards; repeated: ${dupes.join(', ')}`);
   cfg.wildcards = {
     slots: Number(cfg.wildcards?.slots) > 0 ? Number(cfg.wildcards.slots) : 1,
     topics: (Array.isArray(cfg.wildcards?.topics) ? cfg.wildcards.topics : []).map((t) => {
       normaliseTopic(t);
-      t.between = (Array.isArray(t.between) ? t.between : []).filter((id) => ids.has(id));
+      const between = Array.isArray(t.between) ? t.between : [];
+      const unknown = between.filter((id) => !ids.has(id));
+      if (unknown.length) throw new Error(`${file}: wildcard "${t.id}" sits between topics that don't exist: ${unknown.join(', ')}`);
+      t.between = between;
       t.why = t.why || '';
       return t;
     }),
@@ -118,17 +127,56 @@ async function parseFeed(xml) {
   }
 }
 
+// A tiny semaphore: at most n tasks run at once.
+function limiter(n) {
+  let active = 0;
+  const queue = [];
+  const next = () => {
+    if (active >= n || !queue.length) return;
+    active++;
+    const { fn, resolve, reject } = queue.shift();
+    fn().then(resolve, reject).finally(() => { active--; next(); });
+  };
+  return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
+}
+
+// One retry, after a pause, for the failures that are usually passing: a timeout, a dropped connection, a 5xx.
+async function fetchWithRetry(url, opts) {
+  try {
+    return await fetchText(url, opts);
+  } catch (err) {
+    const transient = /HTTP 5\d\d|timeout|aborted|fetch failed|ECONNRESET|socket/i.test(`${err.name} ${err.message} ${err.cause?.code || ''}`);
+    if (!transient) throw err;
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    return fetchText(url, opts);
+  }
+}
+
 // One network request per unique URL, even if two topics share a feed.
 // A feed with a "format" is an HTML page read by one of the scrapers in scrapers.js.
-function makeFeedFetcher(log) {
+// channels: a Map of YouTube @handle page URL → channel id, remembered between
+// builds so the channel page (a heavy one) is only read the first time.
+function makeFeedFetcher(log, channels = new Map()) {
   const inflight = new Map();
+  const limit = limiter(FEED_CONCURRENCY);
+  const get = (u) => limit(() => fetchWithRetry(u));
+  const youtube = async (url) => {
+    let id = channels.get(url);
+    if (!id) {
+      id = youtubeChannelId(await get(url));
+      if (!id) throw new Error('no channel id on that page (check the @handle)');
+      channels.set(url, id);
+    }
+    const feed = await parseFeed(await get(new URL(`/feeds/videos.xml?channel_id=${id}`, url).toString()));
+    return { ...feed, link: feed.link || url };
+  };
   return ({ url, format }) => {
     const key = format ? `${format} ${url}` : url;
     if (!inflight.has(key)) {
       inflight.set(
         key,
-        fetchText(url)
-          .then((body) => (format ? scrapers[format](body, url, { fetchText, parseFeed }) : parseFeed(body)))
+        (format === 'youtube' ? youtube(url) : get(url)
+          .then((body) => (format ? scrapers[format](body, url, { fetchText: get, parseFeed }) : parseFeed(body))))
           .then((parsed) => ({ ok: true, parsed }))
           .catch((err) => {
             log(`  ✗ ${url} — ${err.message}`);
@@ -469,10 +517,16 @@ export function selectDistinct(topicBuckets, postCount, taken = new Set()) {
 // topic's feeds have nothing unseen, then used to fill the gap, flagged repeat: true.
 // images: false skips every picture lookup; { wiki: false } keeps the Open Graph
 // step but skips Wikipedia. imageCacheFile remembers Wikipedia lookups between builds.
-export async function buildFeed({ interestsFile, log = console.error, images = true, imageCacheFile = null, wikiApi, now = Date.now(), random = Math.random, exclude = new Set(), postCount: postCountOverride } = {}) {
+// channelCacheFile remembers which channel each YouTube @handle is.
+export async function buildFeed({ interestsFile, log = console.error, images = true, imageCacheFile = null, channelCacheFile = null, wikiApi, now = Date.now(), random = Math.random, exclude = new Set(), postCount: postCountOverride } = {}) {
   const cfg = await loadInterests(interestsFile);
   if (postCountOverride > 0) cfg.postCount = Number(postCountOverride);
-  const fetchFeed = makeFeedFetcher(log);
+  let channels = new Map();
+  if (channelCacheFile) {
+    try { channels = new Map(Object.entries(JSON.parse(await fs.readFile(channelCacheFile, 'utf8')))); } catch { /* first run */ }
+  }
+  const knownChannels = channels.size;
+  const fetchFeed = makeFeedFetcher(log, channels);
   const cutoff = now - cfg.maxAgeDays * 864e5;
   const sources = { ok: [], failed: [] };
 
@@ -487,8 +541,10 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
       const results = await Promise.all(topic.feeds.map(async (f) => ({ f, r: await fetchFeed(f) })));
       const items = [];
       for (const { f, r } of results) {
-        if (!r.ok) { sources.failed.push({ topic: topic.id, url: f.url, error: r.error }); continue; }
-        sources.ok.push({ topic: topic.id, url: f.url, name: sourceName(f, r.parsed), items: r.parsed.items?.length || 0 });
+        if (!r.ok) { sources.failed.push({ topic: topic.id, url: f.url, name: f.name || safeHost(f.url), error: r.error }); continue; }
+        const count = r.parsed.items?.length || 0;
+        // A page reader that suddenly finds nothing usually means the site changed its layout.
+        sources.ok.push({ topic: topic.id, url: f.url, name: sourceName(f, r.parsed), items: count, ...(count === 0 ? { warning: f.format ? 'page read, but no posts found: the site may have changed' : 'feed is empty' } : {}) });
         // Filters first, then the cap: a narrowed broad feed keeps its 40 best matches, not its 40 newest items.
         let kept = 0;
         for (const raw of (r.parsed.items || []).slice(0, MAX_SCAN_PER_FEED)) {
@@ -504,6 +560,13 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
       return { id: topic.id, weight: topic.weight, items };
     }),
   );
+
+  if (channelCacheFile && channels.size !== knownChannels) {
+    try {
+      await fs.mkdir(path.dirname(channelCacheFile), { recursive: true });
+      await fs.writeFile(channelCacheFile, JSON.stringify(Object.fromEntries(channels), null, 1));
+    } catch { /* a cache is a nicety */ }
+  }
 
   // Within a topic, the same story from two of its feeds counts once.
   for (const b of buckets) {

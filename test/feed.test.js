@@ -219,3 +219,18 @@ test('a topic whose posts have all been seen keeps its share, filled with its ow
 test('stripHtml decodes Latin-1 named entities', () => {
   assert.equal(stripHtml('Cat&agrave;leg &middot; Espa&ntilde;a &ccedil;a &Eacute;s'), 'Catàleg · España ça És');
 });
+
+test('loadInterests refuses duplicate ids and wildcards between unknown topics', async () => {
+  const { loadInterests } = await import('../src/feed.js');
+  const fsp = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const file = path.join(await fsp.mkdtemp(path.join(os.tmpdir(), 'finsta-cfg-')), 'interests.json');
+  const topic = (id) => ({ id, name: id, feeds: [] });
+  await fsp.writeFile(file, JSON.stringify({ topics: [topic('a'), topic('a')] }));
+  await assert.rejects(loadInterests(file), /unique.*repeated: a/);
+  await fsp.writeFile(file, JSON.stringify({ topics: [topic('a')], wildcards: { topics: [{ ...topic('a'), between: ['a'] }] } }));
+  await assert.rejects(loadInterests(file), /repeated: a/);
+  await fsp.writeFile(file, JSON.stringify({ topics: [topic('a')], wildcards: { topics: [{ ...topic('w'), between: ['a', 'typo'] }] } }));
+  await assert.rejects(loadInterests(file), /"w" sits between topics that don't exist: typo/);
+});

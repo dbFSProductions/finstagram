@@ -28,6 +28,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test   # never publish a build from broken code
       # Which posts earlier builds already showed (so each build replaces all of them),
       # the Wikipedia picture lookups, and recent article captures (so saved posts stay readable).
       - uses: actions/cache@v4
@@ -35,6 +36,7 @@ jobs:
           path: |
             .cache/history.json
             .cache/images.json
+            .cache/youtube-channels.json
             public/articles
           key: feed-history-${{ github.run_id }}
           restore-keys: feed-history-

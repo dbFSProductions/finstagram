@@ -100,6 +100,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const topicOf = (id) => state.feed?.topics.find((t) => t.id === id) || { name: id, emoji: '✨', gradient: ['#405de6', '#e1306c'] };
 const gradVars = (t) => `--g1:${t.gradient[0]};--g2:${t.gradient[1]}`;
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const pathOf = (u) => { try { const p = new URL(u).pathname; return p === '/' ? '' : p; } catch { return ''; } };
 
 function timeAgo(iso) {
   const t = Date.parse(iso || '');
@@ -550,8 +551,9 @@ function renderProfile() {
         <div class="num">${t.count}</div>
       </li>`).join('')}</ul>
     <details class="sources"><summary>Sources (${totalSources})</summary><ul>
-      ${f.sources.ok.map((s) => `<li><span class="ok">●</span><span class="url">${esc(s.name)} — ${esc(host(s.url))} (${s.items})</span></li>`).join('')}
-      ${f.sources.failed.map((s) => `<li><span class="bad">●</span><span class="url">${esc(host(s.url))} — ${esc(s.error)}</span></li>`).join('')}
+      ${f.sources.failed.map((s) => `<li><span class="bad">●</span><span class="url">${esc(s.name || host(s.url))} · ${esc(topicOf(s.topic).name)} — ${esc(s.error)}<br><small>${esc(host(s.url))}${esc(pathOf(s.url))}</small></span></li>`).join('')}
+      ${f.sources.ok.filter((s) => s.warning).map((s) => `<li><span class="warn">●</span><span class="url">${esc(s.name)} · ${esc(topicOf(s.topic).name)} — ${esc(s.warning)}</span></li>`).join('')}
+      ${f.sources.ok.filter((s) => !s.warning).map((s) => `<li><span class="ok">●</span><span class="url">${esc(s.name)} — ${esc(host(s.url))} (${s.items})</span></li>`).join('')}
     </ul></details>
     <p class="howto">To add an interest, add a topic to <code>interests.json</code> and restart the server (or re-run <code>npm run build</code>). Each topic just needs a name, an emoji, a couple of colours and some RSS feeds.</p>
   </div>`;
@@ -674,6 +676,8 @@ function sanitizeArticle(html, base) {
 }
 
 let readerPost = null;
+let readerOpener = null;   // the element that opened the reader, focused again on close
+const $app = document.getElementById('app');
 
 function readerShell(p, body) {
   const t = topicOf(p.topic);
@@ -704,8 +708,12 @@ function readerFallback(p, why) {
 }
 
 async function openReader(p) {
-  if (!readerPost) history.pushState({ reader: p.id }, '', location.href);
+  if (!readerPost) {
+    history.pushState({ reader: p.id }, '', location.href);
+    readerOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  }
   readerPost = p;
+  $app.inert = true;   // the feed behind the sheet can't be tabbed into or read out
   $reader.innerHTML = readerShell(p, readerSkeleton());
   $reader.hidden = false;
   document.body.classList.add('no-scroll');
@@ -796,6 +804,9 @@ function closeReader({ pop = true } = {}) {
   $reader.hidden = true;
   $reader.innerHTML = '';
   document.body.classList.remove('no-scroll');
+  $app.inert = false;
+  if (readerOpener?.isConnected) readerOpener.focus({ preventScroll: true });
+  readerOpener = null;
   if (pop && history.state?.reader) history.back();
 }
 

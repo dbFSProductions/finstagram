@@ -16,6 +16,7 @@ const feed = await buildFeed({
   interestsFile: process.env.INTERESTS_FILE || path.join(root, 'interests.json'),
   exclude: excludeSet(history),
   imageCacheFile: path.join(root, '.cache', 'images.json'),
+  channelCacheFile: path.join(root, '.cache', 'youtube-channels.json'),
 });
 // The cron the static site is rebuilt on (set by the Pages workflow), so the app can say when the next build is due.
 if (process.env.FEED_SCHEDULE) feed.schedule = process.env.FEED_SCHEDULE;

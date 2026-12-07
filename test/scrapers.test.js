@@ -96,8 +96,9 @@ ${ytEntry('dddddddddd4', 'Quantum entanglement in ten minutes', 'Spooky action, 
 </feed>`;
 
 test('a YouTube @handle resolves to its channel feed; videos keep their id and thumbnail, Shorts are skipped, mute honours unmute', async () => {
+  let pageHits = 0;
   const server = http.createServer((req, res) => {
-    if (req.url.startsWith('/@sample')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<html><head><link rel="canonical" href="https://www.youtube.com/channel/${CHANNEL_ID}"></head><body>"browseId":"UCzzzzzzzzzzzzzzzzzzzzzz"</body></html>`); }
+    if (req.url.startsWith('/@sample')) { pageHits++; res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<html><head><link rel="canonical" href="https://www.youtube.com/channel/${CHANNEL_ID}"></head><body>"browseId":"UCzzzzzzzzzzzzzzzzzzzzzz"</body></html>`); }
     if (req.url === `/feeds/videos.xml?channel_id=${CHANNEL_ID}`) { res.writeHead(200, { 'content-type': 'application/atom+xml' }); return res.end(YT_FEED); }
     res.writeHead(404); res.end();
   });
@@ -117,6 +118,14 @@ test('a YouTube @handle resolves to its channel feed; videos keep their id and t
     assert.equal(v.image, 'https://i.ytimg.com/vi/aaaaaaaaaa1/hqdefault.jpg');
     assert.equal(v.summary, 'Why the zeros line up, explained with pictures.');
     assert.equal(v.source, 'Sample Maths');
+
+    // The @handle → channel id lookup is remembered, so the channel page is read once.
+    const channelCacheFile = path.join(dir, 'channels.json');
+    const before = pageHits;
+    await buildFeed({ interestsFile, images: false, log: () => {}, postCount: 10, channelCacheFile });
+    const again = await buildFeed({ interestsFile, images: false, log: () => {}, postCount: 10, channelCacheFile });
+    assert.equal(pageHits - before, 1, 'channel page fetched only on the first cached build');
+    assert.equal(again.posts.length, feed.posts.length);
   } finally {
     await new Promise((r) => server.close(r));
   }

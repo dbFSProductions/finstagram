@@ -39,7 +39,7 @@ async function rebuild() {
   building = (async () => {
     try {
       const history = await loadHistory(HISTORY_FILE);
-      const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history), imageCacheFile: path.join(CACHE_DIR, 'images.json') });
+      const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history), imageCacheFile: path.join(CACHE_DIR, 'images.json'), channelCacheFile: path.join(CACHE_DIR, 'youtube-channels.json') });
       // A build where every feed failed (only extras left) never replaces a good one.
       if (feed.postCount > 0 || !cached) {
         cached = feed;
@@ -81,6 +81,14 @@ async function getFeed({ refresh = false } = {}) {
 
 const app = express();
 app.disable('x-powered-by');
+// Cheap hardening that can't break anything the app does. (No CSP: the YouTube
+// player, the web font and hotlinked pictures would each need carving out.)
+app.use((_req, res, next) => {
+  res.set('x-content-type-options', 'nosniff');
+  res.set('referrer-policy', 'strict-origin-when-cross-origin');
+  res.set('x-frame-options', 'SAMEORIGIN');
+  next();
+});
 
 app.get('/api/feed', async (req, res) => {
   try {
