@@ -22,7 +22,8 @@ const THUMB_PX = 1080;
 const CACHE_DAYS = 14;
 // arXiv abstract pages carry only a generic logo as og:image.
 const SKIP_HOSTS = /(^|\.)arxiv\.org$/i;
-const UA = 'Finstagram/0.1 (personal feed reader)';
+// Wikimedia asks API clients to say how to reach them: set WIKI_CONTACT (an email or URL) to add it.
+const UA = `Finstagram/0.1 (personal feed reader${process.env.WIKI_CONTACT ? `; ${process.env.WIKI_CONTACT}` : ''})`;
 export const WIKI_API = 'https://en.wikipedia.org/w/api.php';
 
 const META_RE = /<meta\s+[^>]*?(?:property|name)\s*=\s*["']?(og:image(?::secure_url)?|twitter:image(?::src)?)["']?[^>]*>/gi;
@@ -73,12 +74,41 @@ export function extractOgImage(html, baseUrl) {
 const STOP = new Set(('a an and are as at be but by can do does for from has have how i if in into is it its just like more most my new no not now of on or our out over so than that the their them then there these they this to up us was we what when where which who why will with you your about after again all also any back been before being both could did down even every first get got here him his her just made make many may me might much must never off once only other own same say says she should since some still such take through too under until very way well were while would yet ' +
   'week weekly today daily update updates news review reviews guide part video episode podcast issue edition announcing introducing using use via vs how-to best top').split(' '));
 
+const fold = (s) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+
 export function salientWords(title = '') {
   return [...new Set(
-    title.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    fold(title)
       .split(/[^\p{L}\p{N}]+/u)
       .filter((w) => w && !STOP.has(w) && (w.length >= 3 || /\p{Script=Han}/u.test(w)) && !/^\d+$/.test(w)),
   )];
+}
+
+// For comparing a hit with a title: every word counts, short ones too (Pi, AI, the S in S.H.I.E.L.D.); plurals fold.
+function matchTokens(text) {
+  return new Set(fold(text).split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w && !STOP.has(w))
+    .map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)));
+}
+
+// The few words most likely to name the subject: names (capitalised mid-title) first, then the longest.
+export function searchTerms(title = '') {
+  const caps = new Set(title.split(/\s+/).slice(1).filter((w) => /^\p{Lu}/u.test(w)).flatMap(salientWords));
+  const words = salientWords(title);
+  const ranked = [...words].sort((a, b) => (caps.has(b) - caps.has(a)) || (b.length - a.length));
+  const keep = new Set(ranked.slice(0, 4));
+  return words.filter((w) => keep.has(w));
+}
+
+// A hit is only trusted when every word of its title is in the post's title,
+// and it isn't one sense of an ambiguous name ("Lean (proof assistant)"):
+// a missed picture costs little (the topic pool steps in), a wrong one is visible.
+export function relevantHit(postTitle, pageTitle) {
+  if (!pageTitle || /\(.*\)/.test(pageTitle)) return 0;
+  const want = matchTokens(postTitle);
+  const have = [...matchTokens(pageTitle)];
+  if (!have.length || !have.every((w) => want.has(w))) return 0;
+  return have.length;
 }
 
 // Lead images that are diagrams, maps, flags and logos (Wikipedia renders SVGs to PNG thumbnails) make poor post pictures.
@@ -115,17 +145,14 @@ function fromPage(page, api) {
 
 // The best search hit that is actually about something in the title.
 export async function searchImage(title, { api = WIKI_API } = {}) {
-  const words = salientWords(title);
-  if (!words.length) return null;
-  const pages = await wikiQuery(api, { generator: 'search', gsrsearch: words.slice(0, 7).join(' '), gsrlimit: '6', gsrnamespace: '0' });
-  pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
-  for (const page of pages) {
-    const pageWords = new Set(salientWords(page.title || ''));
-    if (!words.some((w) => pageWords.has(w))) continue;
-    const hit = fromPage(page, api);
-    if (hit) return hit;
-  }
-  return null;
+  const terms = searchTerms(title);
+  if (!terms.length) return null;
+  const pages = await wikiQuery(api, { generator: 'search', gsrsearch: terms.join(' '), gsrlimit: '8', gsrnamespace: '0' });
+  const ranked = pages
+    .map((page) => ({ page, score: relevantHit(title, page.title), hit: fromPage(page, api) }))
+    .filter((r) => r.score && r.hit)
+    .sort((x, y) => (y.score - x.score) || ((x.page.index ?? 99) - (y.page.index ?? 99)));
+  return ranked[0]?.hit || null;
 }
 
 // Lead images for a list of article titles (one request per 20 titles).

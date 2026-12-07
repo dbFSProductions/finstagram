@@ -36,6 +36,7 @@ Options:
 | `PORT` | `3040` | Port to listen on |
 | `FEED_TTL_MINUTES` | `30` | How long a built feed is reused before re-pulling |
 | `INTERESTS_FILE` | `./interests.json` | Alternative interests file |
+| `WIKI_CONTACT` | (none) | An email or URL added to the User-Agent of Wikipedia picture lookups, as Wikimedia asks of API clients |
 
 ## No server at all
 

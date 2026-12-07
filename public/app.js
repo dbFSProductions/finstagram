@@ -630,7 +630,8 @@ async function openReader(p) {
   if (readerPost !== p) return;
   const body = $reader.querySelector('#reader-body');
   const frag = sanitizeArticle(article.content, article.url || p.url);
-  if (p.image && !frag.querySelector('img')) {
+  // A stand-in picture (credited, from Wikipedia) isn't the article's own, so it isn't passed off as one here.
+  if (p.image && !p.imageCredit && !frag.querySelector('img')) {
     const hero = document.createElement('img');
     hero.src = p.image; hero.alt = ''; hero.className = 'reader-hero'; hero.referrerPolicy = 'no-referrer';
     frag.prepend(hero);

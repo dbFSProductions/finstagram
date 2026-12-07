@@ -115,3 +115,16 @@ test('every post in a mock build ends up with a picture', async () => {
     await mock.close();
   }
 });
+
+test('relevantHit rejects look-alike pages and prefers the fuller match', async () => {
+  const { relevantHit, searchTerms } = await import('../src/images.js');
+  assert.equal(relevantHit('Building a better solder fume extractor', 'Better Call Saul'), 0);
+  assert.equal(relevantHit('Self-Verifying Reasoning Agents via Latent Program Synthesis', 'Agents of S.H.I.E.L.D.'), 0);
+  assert.equal(relevantHit('Formalising an Erdős problem in Lean', 'Lean (proof assistant)'), 0, 'ambiguous senses are skipped');
+  assert.ok(relevantHit('Self-Verifying Reasoning Agents via Latent Program Synthesis', 'Program synthesis') > 0);
+  assert.ok(relevantHit('Running a coding agent on a Raspberry Pi 5', 'Raspberry Pi') > relevantHit('Running a coding agent on a Raspberry Pi 5', 'Raspberry'));
+  assert.ok(relevantHit('Three new fuzz pedals', 'Fuzz pedal') > 0, 'plurals fold');
+  const terms = searchTerms('What an AI-assisted proof would mean for the Navier–Stokes problem');
+  assert.equal(terms.length, 4, 'a short query');
+  assert.ok(terms.includes('navier') && terms.includes('stokes'), 'names come first');
+});
