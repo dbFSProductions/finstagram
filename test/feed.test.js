@@ -63,7 +63,11 @@ test('exclude keeps served posts out until the feeds run dry, then backfills fla
       if (feed.repeats) {
         sawRepeats = true;
         assert.ok(feed.fresh > 0 || served.size >= core.length, 'repeats only appear once the unseen pool is short');
-        assert.ok(core.filter((p) => !p.wildcard).findIndex((p) => p.repeat) >= feed.fresh, 'unseen posts come before the repeats');
+        for (const t of feed.topics) {
+          const mine = core.filter((p) => p.topic === t.id && !p.wildcard);
+          const firstRepeat = mine.findIndex((p) => p.repeat);
+          if (firstRepeat >= 0) assert.ok(mine.slice(firstRepeat).every((p) => p.repeat), `round ${round}: ${t.id} shows its unseen posts before its repeats`);
+        }
       } else {
         assert.equal(feed.repeats, 0);
       }
@@ -190,4 +194,28 @@ test('firstImageFromHtml skips icons and placeholders and reads lazy sources', a
   assert.equal(firstImageFromHtml(html), 'https://s.test/real.jpg');
   assert.equal(firstImageFromHtml('<img src="/blank.gif" srcset="https://s.test/a-400.jpg 400w, https://s.test/a-1200.jpg 1200w">'), 'https://s.test/a-1200.jpg');
   assert.equal(firstImageFromHtml('<p>no pictures</p>'), null);
+});
+
+test('a topic whose posts have all been seen keeps its share, filled with its own repeats', async () => {
+  const mock = await startMockFeeds();
+  try {
+    const opts = { interestsFile: mock.interestsFile, images: false, log: () => {}, random: () => 0.5 };
+    const first = await buildFeed(opts);
+    const zenIds = new Set(first.posts.filter((p) => p.topic === 'zen').map((p) => p.id));
+    assert.ok(zenIds.size > 0);
+    // Pretend every Zen post (and nothing else) has been served.
+    const all = await buildFeed({ ...opts, postCount: 400 });
+    const exclude = new Set(all.posts.filter((p) => p.topic === 'zen').map((p) => p.id));
+    const feed = await buildFeed({ ...opts, exclude });
+    const zen = feed.posts.filter((p) => p.topic === 'zen' && !p.wildcard);
+    assert.equal(zen.length, zenIds.size, 'Zen keeps its slots');
+    assert.ok(zen.every((p) => p.repeat), 'as repeats');
+    assert.ok(feed.posts.filter((p) => p.topic !== 'zen' && !p.kind).every((p) => !p.repeat), 'other topics stay fresh');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('stripHtml decodes Latin-1 named entities', () => {
+  assert.equal(stripHtml('Cat&agrave;leg &middot; Espa&ntilde;a &ccedil;a &Eacute;s'), 'Catàleg · España ça És');
 });

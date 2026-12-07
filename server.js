@@ -17,7 +17,7 @@ const TTL_MS = (Number(process.env.FEED_TTL_MINUTES) || 30) * 60 * 1000;
 const INTERESTS = process.env.INTERESTS_FILE || path.join(__dirname, 'interests.json');
 const CACHE_DIR = path.join(__dirname, '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'feed.json');
-const HISTORY_FILE = path.join(CACHE_DIR, 'history.json');   // every post ever served, so a refresh replaces all of them
+const HISTORY_FILE = path.join(CACHE_DIR, 'history.json');   // every post ever delivered, so a refresh replaces all of them
 
 let cached = null;      // last good feed
 let building = null;    // in-flight build promise
@@ -46,8 +46,6 @@ async function rebuild() {
         await fs.mkdir(CACHE_DIR, { recursive: true });
         await fs.writeFile(`${CACHE_FILE}.tmp`, JSON.stringify(feed));
         await fs.rename(`${CACHE_FILE}.tmp`, CACHE_FILE);
-        servedIds = recordServed(history, feed).served;
-        await saveHistory(HISTORY_FILE, history);
       }
       return cached;
     } finally {
@@ -55,6 +53,21 @@ async function rebuild() {
     }
   })();
   return building;
+}
+
+// Posts count as seen when a build is actually handed to the app, not when it
+// is built: a background rebuild nobody opened shouldn't use up forty posts.
+let recordedFor = null;
+let recording = Promise.resolve();
+function markDelivered(feed) {
+  if (!feed || feed.generatedAt === recordedFor) return recording;
+  recordedFor = feed.generatedAt;
+  recording = recording.then(async () => {
+    const history = await loadHistory(HISTORY_FILE);
+    servedIds = recordServed(history, feed).served;
+    await saveHistory(HISTORY_FILE, history);
+  }).catch((e) => console.error('could not save history:', e.message));
+  return recording;
 }
 
 async function getFeed({ refresh = false } = {}) {
@@ -72,6 +85,7 @@ app.disable('x-powered-by');
 app.get('/api/feed', async (req, res) => {
   try {
     const feed = await getFeed({ refresh: 'refresh' in req.query });
+    await markDelivered(feed);
     res.set('cache-control', 'no-store');
     res.json(feed);
   } catch (err) {

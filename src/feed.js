@@ -12,7 +12,8 @@ import { scrapers, youtubeFeedUrl, youtubeId } from './scrapers.js';
 
 const USER_AGENT = 'Finstagram/0.1 (+personal feed reader; RSS)';
 const FEED_TIMEOUT_MS = 15000;
-const MAX_ITEMS_PER_FEED = 40;
+const MAX_ITEMS_PER_FEED = 40;   // kept per feed, counted after include/exclude/mute filters
+const MAX_SCAN_PER_FEED = 300;   // raw entries looked at per feed
 const SUMMARY_MAX = 320;
 // How far an official post (straight from the company, "official": true) is lifted, in days of freshness.
 const OFFICIAL_BONUS = 1.5;
@@ -141,7 +142,11 @@ function makeFeedFetcher(log) {
 
 /* ---------- text helpers ---------- */
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', sbquo: '‚', bdquo: '„', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›', bull: '•', middot: '·', euro: '€', trade: '™', oelig: 'œ', OElig: 'Œ', scaron: 'š', Scaron: 'Š', thinsp: ' ', ensp: ' ', emsp: ' ', zwj: '', zwnj: '' };
+// The Latin-1 names (&eacute; &ccedil; &ntilde; …), code points 161–255 in order:
+// Catalan, Spanish, French and Italian posts are full of them.
+'iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
+  .split(' ').forEach((name, i) => { ENTITIES[name] ??= String.fromCodePoint(161 + i); });
 
 // rss-parser sometimes yields { _: 'text', $: {attrs} } objects or arrays instead of strings.
 function asText(v) {
@@ -162,7 +167,7 @@ export function stripHtml(html = '') {
     .replace(/<[^>]+>/g, '')
     .replace(/&#(\d+);/g, (m, n) => codePoint(Number(n), m))
     .replace(/&#x([0-9a-f]+);/gi, (m, n) => codePoint(parseInt(n, 16), m))
-    .replace(/&([a-z]+);/gi, (m, e) => ENTITIES[e.toLowerCase()] ?? m)
+    .replace(/&([a-z][a-z0-9]*);/gi, (m, e) => ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? m)
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -438,8 +443,11 @@ export function selectDistinct(topicBuckets, postCount, taken = new Set()) {
     for (const b of avail) {
       const want = quota.get(b.id) || 0;
       if (!want) continue;
-      const ranked = [...b.items].sort((x, y) => y.score - x.score);
-      for (const p of roundRobinBySource(ranked.filter(free), want)) {
+      const ranked = [...b.items].filter(free).sort((x, y) => y.score - x.score);
+      // Unseen posts first; a topic's repeats only fill what its unseen posts can't.
+      const fresh = roundRobinBySource(ranked.filter((p) => !p.repeat), want);
+      const picks = fresh.length < want ? [...fresh, ...roundRobinBySource(ranked.filter((p) => p.repeat), want - fresh.length)] : fresh;
+      for (const p of picks) {
         if (!free(p)) continue;
         dedupeKeys(p).forEach((k) => taken.add(k));
         chosen.get(b.id).push(p);
@@ -450,7 +458,7 @@ export function selectDistinct(topicBuckets, postCount, taken = new Set()) {
     if (!gained) break;
   }
   const lanes = topicBuckets
-    .map((b) => ({ id: b.id, items: chosen.get(b.id).sort((x, y) => y.score - x.score) }))
+    .map((b) => ({ id: b.id, items: chosen.get(b.id).sort((x, y) => (x.repeat ? 1 : 0) - (y.repeat ? 1 : 0) || y.score - x.score) }))
     .map((l) => ({ ...l, items: roundRobinBySource(l.items, l.items.length), weight: l.items.length }));
   return interleave(lanes).slice(0, postCount);
 }
@@ -481,12 +489,16 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
       for (const { f, r } of results) {
         if (!r.ok) { sources.failed.push({ topic: topic.id, url: f.url, error: r.error }); continue; }
         sources.ok.push({ topic: topic.id, url: f.url, name: sourceName(f, r.parsed), items: r.parsed.items?.length || 0 });
-        for (const raw of (r.parsed.items || []).slice(0, MAX_ITEMS_PER_FEED)) {
+        // Filters first, then the cap: a narrowed broad feed keeps its 40 best matches, not its 40 newest items.
+        let kept = 0;
+        for (const raw of (r.parsed.items || []).slice(0, MAX_SCAN_PER_FEED)) {
+          if (kept >= MAX_ITEMS_PER_FEED) break;
           let post;
           try { post = normaliseItem(raw, f, topic, r.parsed, now, cfg.mute, cfg.unmute); } catch { continue; }
           if (!post) continue;
           if (post.publishedAt && Date.parse(post.publishedAt) < cutoff) continue;
           items.push(post);
+          kept++;
         }
       }
       return { id: topic.id, weight: topic.weight, items };
@@ -507,26 +519,17 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
   // Across topics, duplicates are settled as posts are picked, not up front: a broad
   // topic that merely *carries* a story no longer hides it from a narrower topic or
   // the wildcard that would actually show it.
+  // Posts served before are flagged as repeats. Slots are shared out over each
+  // topic's whole supply, and a topic fills its own slots with posts you haven't
+  // seen first, falling back to its own repeats only when it runs dry, so a quiet
+  // topic keeps its share instead of a busy one taking every slot.
   const taken = new Set();
-  const asRepeat = (p) => ({ ...p, repeat: true });
-  const unseen = buckets.map((b) => ({ ...b, items: b.items.filter((p) => !exclude.has(p.id)) }));
-  const seen = buckets.map((b) => ({ ...b, items: b.items.filter((p) => exclude.has(p.id)) }));
+  const marked = buckets.map((b) => ({ ...b, items: b.items.map((p) => (exclude.has(p.id) ? { ...p, repeat: true } : p)) }));
   const notWild = (b) => b.id !== wild?.id;
-  // Unseen posts first; previously served ones only fill whatever is left.
-  let posts = selectDistinct(unseen.filter(notWild), cfg.postCount, taken);
-  if (posts.length < cfg.postCount) {
-    posts.push(...selectDistinct(seen.filter(notWild), cfg.postCount - posts.length, taken).map(asRepeat));
-  }
+  let posts = selectDistinct(marked.filter(notWild), cfg.postCount, taken);
   const postCount = posts.length;
   const repeats = posts.filter((p) => p.repeat).length;
-  let wildPicks = [];
-  if (wild) {
-    const fresh = unseen.find((b) => b.id === wild.id);
-    wildPicks = selectDistinct([fresh], cfg.wildcards.slots, taken);
-    if (wildPicks.length < cfg.wildcards.slots) {
-      wildPicks.push(...selectDistinct([seen.find((b) => b.id === wild.id)], cfg.wildcards.slots - wildPicks.length, taken).map(asRepeat));
-    }
-  }
+  const wildPicks = wild ? selectDistinct(marked.filter((b) => b.id === wild.id), cfg.wildcards.slots, taken) : [];
 
   // Extras ride along on top of the 40: a wildcard post or two, and a card per configured app.
   // They land past the first couple of posts, never at the very top.
