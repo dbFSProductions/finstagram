@@ -16,6 +16,8 @@ card nudging you towards your Catalan practice app.
 
 ## Run it
 
+Needs Node.js 20.19 or newer.
+
 ```bash
 npm install
 npm start
@@ -36,7 +38,7 @@ Options:
 | `PORT` | `3040` | Port to listen on |
 | `FEED_TTL_MINUTES` | `30` | How long a built feed is reused before re-pulling |
 | `INTERESTS_FILE` | `./interests.json` | Alternative interests file |
-| `WIKI_CONTACT` | (none) | An email or URL added to the User-Agent of Wikipedia picture lookups, as Wikimedia asks of API clients |
+| `WIKI_CONTACT` | (none) | An email or URL added to the User-Agent of Wikipedia picture lookups, as Wikimedia asks of API clients. For the GitHub Pages build, set it as a repository variable of the same name |
 
 ## No server at all
 

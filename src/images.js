@@ -258,6 +258,8 @@ export async function enrichImages(posts, { log = () => {}, topics = [], cacheFi
       if (images.length) cache.pools[id] = { at: stamp, key, images };
     }
     if (images.length) pools.set(id, images);
+    // Pages led by a map, diagram or logo are dropped, so a pool can be thinner than its list.
+    else log(`  ! no usable pictures for topic "${id}": check its imageQueries are Wikipedia article titles with a photo`);
   });
   const used = new Set(posts.map((p) => p.image).filter(Boolean));
   let filled = 0;

@@ -96,9 +96,11 @@ export async function fetchArticle(url) {
 // Static builds have no server to extract on demand, so capture every post's
 // article at build time as <dir>/<post id>.json. Best effort: a page that
 // can't be read is skipped and the app falls back to the original link.
-// Captures are kept for KEEP_DAYS (so a post saved from an earlier build can
-// still be read, when the directory is carried between builds) and never refetched.
-const KEEP_DAYS = 14;
+// Captures are kept for KEEP_DAYS (so an edition the app is still showing stays
+// readable, when the directory is carried between builds) and never refetched.
+// At least as long as the app keeps an unfinished edition (KEEP_EDITION_MS in app.js, 3 days);
+// saved posts keep their own copy in the browser, so this needn't be longer.
+const KEEP_DAYS = 4;
 export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6, now = Date.now() } = {}) {
   await fs.mkdir(dir, { recursive: true });
   const have = new Set();

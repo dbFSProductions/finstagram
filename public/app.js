@@ -10,6 +10,7 @@ const STORE_GEN = 'finsta.generatedAt';
 const STORE_PROGRESS = 'finsta.progress';   // { generatedAt, viewed: [ids], read: [ids] } for the current edition
 const STORE_EDITION = 'finsta.edition';     // the edition being read, kept until you choose to move on
 const KEEP_EDITION_MS = 3 * 864e5;          // an unfinished edition older than this just gives way
+const STARTED_AT = 5;                       // posts viewed before an edition counts as "started" (the first one is always on screen)
 const RESUME_CHECK_MS = 60 * 1000;
 
 /* ---------- icons (inline SVG, Instagram-ish line style) ---------- */
@@ -206,7 +207,7 @@ const viewedCount = (feed) => (state.progress.generatedAt === feed.generatedAt ?
 // Started but not finished, and not so old that it should just give way.
 function isUnfinished(feed) {
   const seen = viewedCount(feed);
-  return seen > 0 && seen < corePosts(feed).length - 2 && Date.now() - Date.parse(feed.generatedAt) < KEEP_EDITION_MS;
+  return seen >= STARTED_AT && seen < corePosts(feed).length - 2 && Date.now() - Date.parse(feed.generatedAt) < KEEP_EDITION_MS;
 }
 
 // A different build means different posts: forget what was expanded, which
@@ -395,7 +396,7 @@ function lastViewedIndex() {
 function renderResume() {
   if (state.topicFilter || state.progress.generatedAt !== state.feed.generatedAt) return '';
   const i = lastViewedIndex();
-  if (i < 3 || i >= state.feed.posts.length - 1) return '';
+  if (viewedCount(state.feed) < STARTED_AT || i >= state.feed.posts.length - 1) return '';
   const core = corePosts(state.feed).length;
   return `<button class="resume" data-action="resume" data-id="${state.feed.posts[i].id}">↓ Continue where you left off <span>${viewedCount(state.feed)} / ${core}</span></button>`;
 }
