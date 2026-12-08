@@ -69,6 +69,8 @@ export async function loadInterests(file = path.resolve('interests.json')) {
     emoji: c.emoji || '✨',
     gradient: Array.isArray(c.gradient) && c.gradient.length === 2 ? c.gradient : ['#405de6', '#e1306c'],
     url: c.url,
+    // A picture for the card: a path inside public/ (cards/xerra.svg) or an http(s) URL.
+    image: typeof c.image === 'string' && (/^https?:\/\//i.test(c.image) || /^[\w./-]+\.(svg|png|jpe?g|webp|gif)$/i.test(c.image)) && !c.image.includes('..') ? c.image : null,
     cta: c.cta || 'Open',
     messages: (Array.isArray(c.messages) ? c.messages : []).filter((m) => m && m.title),
   }));
@@ -605,7 +607,7 @@ export async function buildFeed({ interestsFile, log = console.error, images = t
     const msg = card.messages.length ? pick(card.messages, random) : { title: card.name, text: '' };
     posts.splice(slot(), 0, {
       id: `card-${card.id}`, kind: 'card', topic: null, source: card.name, title: msg.title, summary: msg.text || '',
-      url: card.url, emoji: card.emoji, gradient: card.gradient, cta: card.cta, image: null, author: null, audio: null, publishedAt: null, score: 0,
+      url: card.url, emoji: card.emoji, gradient: card.gradient, cta: card.cta, image: card.image, author: null, audio: null, publishedAt: null, score: 0,
     });
   }
 

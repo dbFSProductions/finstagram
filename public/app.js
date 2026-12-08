@@ -498,8 +498,9 @@ function renderPracticeCard(p) {
         <div class="post-sub">${esc(host(p.url))}</div>
       </div>
     </header>
-    <a class="post-media square" href="${esc(p.url)}" target="_blank" rel="noopener">
-      <div class="post-card" style="${gradVars(g)}"><div class="emoji">${p.emoji}</div><div class="card-title">${esc(p.title)}</div><div class="card-source">${esc(p.cta)} →</div></div>
+    <a class="post-media square ${p.image ? 'pictured' : ''}" href="${esc(p.url)}" target="_blank" rel="noopener">
+      ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async">` : ''}
+      <div class="post-card" style="${gradVars(g)}">${p.image ? '' : `<div class="emoji">${p.emoji}</div>`}<div class="card-title">${esc(p.title)}</div><div class="card-source">${esc(p.cta)} →</div></div>
     </a>
     <div class="post-body">
       <div class="post-caption"><b>${esc(p.source)}</b> ${esc(p.summary)}</div>
@@ -975,6 +976,13 @@ document.addEventListener('error', (e) => {
     return;
   }
   const media = img.closest('.post-media');
+  if (media?.classList.contains('pictured')) {
+    // A practice card's picture failed: back to its own gradient, with its emoji.
+    media.classList.remove('pictured');
+    media.querySelector('.post-card')?.insertAdjacentHTML('afterbegin', `<div class="emoji">${postFromEl(img)?.emoji || '✨'}</div>`);
+    img.remove();
+    return;
+  }
   const p = postFromEl(img);
   if (media && p && !img.classList.contains('reader-hero')) {
     media.classList.add('square');
