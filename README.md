@@ -16,6 +16,8 @@ card nudging you towards your Catalan practice app.
 
 ## Run it
 
+Needs Node.js 20.19 or newer.
+
 ```bash
 npm install
 npm start
@@ -36,6 +38,7 @@ Options:
 | `PORT` | `3040` | Port to listen on |
 | `FEED_TTL_MINUTES` | `30` | How long a built feed is reused before re-pulling |
 | `INTERESTS_FILE` | `./interests.json` | Alternative interests file |
+| `WIKI_CONTACT` | (none) | An email or URL added to the User-Agent of Wikipedia picture lookups, as Wikimedia asks of API clients. For the GitHub Pages build, set it as a repository variable of the same name |
 
 ## No server at all
 
@@ -64,6 +67,7 @@ Everything lives in `interests.json`. A topic looks like this:
   "name": "Synths",
   "emoji": "🎛️",
   "gradient": ["#ff512f", "#dd2476"],
+  "imageQueries": ["Modular synthesizer", "Moog synthesizer", "Eurorack"],
   "weight": 3,
   "boost": ["Eurorack", "Moog", "modular"],
   "feeds": [
@@ -75,6 +79,9 @@ Everything lives in `interests.json`. A topic looks like this:
 
 * `weight` is the topic's share of the 40 slots relative to the others.
 * `boost` keywords push matching posts up within a topic.
+* `imageQueries` are Wikipedia article titles whose lead pictures stand in for a
+  post that has no picture of its own (see step 6 below). Pick articles with a
+  good photograph: diagrams and logos (SVGs) are skipped.
 * A feed can be a plain URL, or an object with a display `name` and an `include`
   list, which keeps only items mentioning one of those words. That's how a broad
   feed like Aeon or Hackaday gets narrowed to what you want.
@@ -128,15 +135,25 @@ Both ride on top of the 40, not inside it.
 
 ## How the 40 are chosen
 
-1. Every feed is fetched in parallel, items older than `maxAgeDays` are dropped,
-   and duplicates (same URL or title) are removed.
+1. Every feed is fetched in parallel and items older than `maxAgeDays` are dropped.
 2. Each item gets a score: newer is better, and `boost` keyword hits add to it.
 3. The 40 slots are split between topics in proportion to `weight`, capped by
    how much each topic actually has.
 4. Within a topic, sources take turns so one prolific blog can't hog the slots.
+   Duplicates (same URL or title) are settled as posts are picked: the first
+   topic to *pick* a story keeps it, so a broad topic that merely carries a story
+   doesn't hide it from a narrower topic or the wildcard.
 5. Topics are interleaved so neighbouring posts are about different things.
-6. Posts without a picture get the article's Open Graph image; if there's none,
-   they render as a typographic card in the topic's colours.
+6. Every post gets a picture. In order: the feed's own image, the article's Open
+   Graph image, then the lead picture of a Wikipedia article found by searching
+   the post's title (kept only if that article shares a real word with the title),
+   then one from the topic's own pool, the lead pictures of the Wikipedia articles
+   listed in its `imageQueries`. Wikipedia pictures are freely licensed and
+   credited under the post. A post that has its own picture also carries one from
+   the pool, swapped in if the original won't load (plenty of sites block
+   hotlinking). Lookups are cached in `.cache/images.json` for 14 days. Only if
+   all of that fails (say, offline) does a post fall back to a typographic card
+   in the topic's colours.
 7. Every post handed out is remembered in `.cache/history.json`, and the next
    build leaves all of them out. So a refresh replaces the whole feed. Only when
    a topic's feeds have nothing you haven't seen are its slots filled from the
@@ -145,14 +162,21 @@ Both ride on top of the 40, not inside it.
 ## What the buttons do
 
 * **Double-tap** a post, or tap the heart, to like it. Likes are stored in the browser.
-* **Bookmark** keeps a post past the next refresh. Saved posts live under the bookmark tab.
+* **Bookmark** keeps a post past the next refresh. Saved posts live under the bookmark tab,
+  and their articles are kept in the browser so they stay readable after the post
+  rotates out. Liked posts are kept too.
 * **Paper plane** opens the iOS share sheet (or copies the link on desktop).
-* **Speech bubble**, the picture, the title, or the ⋯ menu open the article in the
+* **Read** (the book), the picture, the title, or the ⋯ menu open the article in the
   built-in reader: the page is fetched (by the server, or at build time for the
   static site) and reduced to just the body text and pictures, so no cookie wall,
   no ad slots. The link icon at the top of the reader, or **Read on …** under a
   post, opens the original site instead.
 * **Story circles** at the top filter the feed to one interest. Tap **All** to go back.
+* The counter at the top right (**12/40**) is how far through the feed you are. Leave
+  halfway and come back, and **Continue where you left off** takes you back down.
+  If a newer feed arrives while you're partway through, you keep the one you were
+  reading and get the choice: **Keep reading** or **Start new feed**. Pressing
+  refresh yourself always starts the new one.
 * **Search** shows the whole feed as a grid and filters it as you type.
 * **Interests** shows every topic, how many posts it got, and which sources answered.
 

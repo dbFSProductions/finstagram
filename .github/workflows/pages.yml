@@ -28,15 +28,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Which posts earlier builds already showed, so each build replaces all of them.
+      - run: npm test   # never publish a build from broken code
+      # Which posts earlier builds already showed (so each build replaces all of them),
+      # the Wikipedia picture lookups, and recent article captures (so saved posts stay readable).
       - uses: actions/cache@v4
         with:
-          path: .cache/history.json
+          path: |
+            .cache/history.json
+            .cache/images.json
+            .cache/youtube-channels.json
+            public/articles
           key: feed-history-${{ github.run_id }}
           restore-keys: feed-history-
       - run: npm run build
         env:
           FEED_SCHEDULE: '17 */2 * * *'
+          # Optional: an email or URL for Wikipedia's API etiquette (Settings → Secrets and variables → Actions → Variables).
+          WIKI_CONTACT: ${{ vars.WIKI_CONTACT }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

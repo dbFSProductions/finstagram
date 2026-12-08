@@ -39,12 +39,37 @@ async function readPage(url) {
 // survives as a sibling paragraph. Drop those containers up front.
 const CONSENT_RE = /cookie|consent|gdpr/i;
 
+// Lazy-loading sites put a blank or a tiny placeholder in src and the real
+// picture in data-src / data-lazy-src / srcset. Readability keeps src, so move
+// the real one there first.
+const PLACEHOLDER_SRC = /^data:|blank\.gif|placeholder|spacer|lazy[-_]?load|1x1/i;
+export function lazySource(img) {
+  const lazy = img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.getAttribute('data-original') || img.getAttribute('data-orig-file');
+  const set = img.getAttribute('data-srcset') || img.getAttribute('data-lazy-srcset') || img.getAttribute('srcset');
+  const fromSet = set ? set.split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean).pop() : null; // the widest is usually last
+  return lazy || fromSet || null;
+}
+function promoteLazyImages(document) {
+  for (const img of document.querySelectorAll('img')) {
+    const src = img.getAttribute('src') || '';
+    const real = lazySource(img);
+    if (real && (!src || PLACEHOLDER_SRC.test(src))) img.setAttribute('src', real);
+  }
+  // <noscript><img></noscript> twins of lazy images: Readability drops noscript, so lift the picture out.
+  for (const ns of document.querySelectorAll('noscript')) {
+    const m = /<img[^>]+src\s*=\s*["']([^"']+)["']/i.exec(ns.innerHTML || ns.textContent || '');
+    const prev = ns.previousElementSibling;
+    if (m && prev?.localName === 'img' && PLACEHOLDER_SRC.test(prev.getAttribute('src') || 'data:')) prev.setAttribute('src', m[1]);
+  }
+}
+
 export function extractArticle(html, url) {
   const { document } = parseHTML(html);
   for (const el of document.querySelectorAll('[id], [class]')) {
     if (el === document.body || el === document.documentElement) continue;
     if (CONSENT_RE.test(`${el.getAttribute('id') || ''} ${el.getAttribute('class') || ''}`)) el.remove();
   }
+  promoteLazyImages(document);
   let parsed;
   try { parsed = new Readability(document).parse(); } catch { return null; }
   if (!parsed?.content || (parsed.length || 0) < MIN_TEXT_LENGTH) return null;
@@ -71,10 +96,21 @@ export async function fetchArticle(url) {
 // Static builds have no server to extract on demand, so capture every post's
 // article at build time as <dir>/<post id>.json. Best effort: a page that
 // can't be read is skipped and the app falls back to the original link.
-export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6 } = {}) {
-  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url)); // videos play in place, no article to capture
-  await fs.rm(dir, { recursive: true, force: true });
+// Captures are kept for KEEP_DAYS (so an edition the app is still showing stays
+// readable, when the directory is carried between builds) and never refetched.
+// At least as long as the app keeps an unfinished edition (KEEP_EDITION_MS in app.js, 3 days);
+// saved posts keep their own copy in the browser, so this needn't be longer.
+const KEEP_DAYS = 4;
+export async function prefetchArticles(posts, dir, { log = () => {}, concurrency = 6, now = Date.now() } = {}) {
   await fs.mkdir(dir, { recursive: true });
+  const have = new Set();
+  for (const name of await fs.readdir(dir)) {
+    const file = path.join(dir, name);
+    const { mtimeMs } = await fs.stat(file);
+    if (now - mtimeMs > KEEP_DAYS * 864e5) await fs.rm(file, { force: true });
+    else have.add(name);
+  }
+  const todo = posts.filter((p) => !p.kind && !p.video && /^https?:\/\//.test(p.url) && !have.has(`${p.id}.json`)); // videos play in place, no article to capture
   log(`Capturing articles for ${todo.length} posts…`);
   let idx = 0;
   let captured = 0;

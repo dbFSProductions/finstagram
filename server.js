@@ -7,7 +7,7 @@ import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFeed } from './src/feed.js';
+import { buildFeed, postId } from './src/feed.js';
 import { fetchArticle } from './src/article.js';
 import { loadHistory, excludeSet, recordServed, saveHistory } from './src/history.js';
 
@@ -17,10 +17,11 @@ const TTL_MS = (Number(process.env.FEED_TTL_MINUTES) || 30) * 60 * 1000;
 const INTERESTS = process.env.INTERESTS_FILE || path.join(__dirname, 'interests.json');
 const CACHE_DIR = path.join(__dirname, '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'feed.json');
-const HISTORY_FILE = path.join(CACHE_DIR, 'history.json');   // every post ever served, so a refresh replaces all of them
+const HISTORY_FILE = path.join(CACHE_DIR, 'history.json');   // every post ever delivered, so a refresh replaces all of them
 
 let cached = null;      // last good feed
 let building = null;    // in-flight build promise
+let servedIds = {};     // every post id handed out recently (history.json), for the reader allowlist
 
 async function loadDiskCache() {
   try {
@@ -38,12 +39,13 @@ async function rebuild() {
   building = (async () => {
     try {
       const history = await loadHistory(HISTORY_FILE);
-      const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history) });
-      if (feed.posts.length || !cached) {
+      const feed = await buildFeed({ interestsFile: INTERESTS, exclude: excludeSet(history), imageCacheFile: path.join(CACHE_DIR, 'images.json'), channelCacheFile: path.join(CACHE_DIR, 'youtube-channels.json') });
+      // A build where every feed failed (only extras left) never replaces a good one.
+      if (feed.postCount > 0 || !cached) {
         cached = feed;
         await fs.mkdir(CACHE_DIR, { recursive: true });
-        await fs.writeFile(CACHE_FILE, JSON.stringify(feed));
-        await saveHistory(HISTORY_FILE, recordServed(history, feed));
+        await fs.writeFile(`${CACHE_FILE}.tmp`, JSON.stringify(feed));
+        await fs.rename(`${CACHE_FILE}.tmp`, CACHE_FILE);
       }
       return cached;
     } finally {
@@ -51,6 +53,21 @@ async function rebuild() {
     }
   })();
   return building;
+}
+
+// Posts count as seen when a build is actually handed to the app, not when it
+// is built: a background rebuild nobody opened shouldn't use up forty posts.
+let recordedFor = null;
+let recording = Promise.resolve();
+function markDelivered(feed) {
+  if (!feed || feed.generatedAt === recordedFor) return recording;
+  recordedFor = feed.generatedAt;
+  recording = recording.then(async () => {
+    const history = await loadHistory(HISTORY_FILE);
+    servedIds = recordServed(history, feed).served;
+    await saveHistory(HISTORY_FILE, history);
+  }).catch((e) => console.error('could not save history:', e.message));
+  return recording;
 }
 
 async function getFeed({ refresh = false } = {}) {
@@ -64,10 +81,19 @@ async function getFeed({ refresh = false } = {}) {
 
 const app = express();
 app.disable('x-powered-by');
+// Cheap hardening that can't break anything the app does. (No CSP: the YouTube
+// player, the web font and hotlinked pictures would each need carving out.)
+app.use((_req, res, next) => {
+  res.set('x-content-type-options', 'nosniff');
+  res.set('referrer-policy', 'strict-origin-when-cross-origin');
+  res.set('x-frame-options', 'SAMEORIGIN');
+  next();
+});
 
 app.get('/api/feed', async (req, res) => {
   try {
     const feed = await getFeed({ refresh: 'refresh' in req.query });
+    await markDelivered(feed);
     res.set('cache-control', 'no-store');
     res.json(feed);
   } catch (err) {
@@ -87,14 +113,13 @@ function hostOf(url) {
 }
 
 // Only fetch pages the feed itself pointed at: a post in the current feed, or
-// (for saved posts that have since rotated out) a host one of the sources uses.
+// a post served in an earlier build (saved or liked, since rotated out). A post
+// id is a hash of its URL, so the pair proves the URL is one we handed out.
 function allowedArticleUrl(id, url) {
   const post = id && cached?.posts.find((p) => p.id === id);
   if (post) return post.url;
-  if (!/^https?:\/\//i.test(url || '')) return null;
-  const host = hostOf(url);
-  const known = new Set([...(cached?.posts || []).map((p) => hostOf(p.url)), ...(cached?.sources?.ok || []).map((s) => hostOf(s.url))]);
-  return host && known.has(host) ? url : null;
+  if (!id || !servedIds[id] || !/^https?:\/\//i.test(url || '')) return null;
+  return postId(url) === id || postId(url, { keepHash: true }) === id ? url : null;
 }
 
 function getArticle(url) {
@@ -124,6 +149,7 @@ app.get('/api/health', (_req, res) => {
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 await loadDiskCache();
+servedIds = (await loadHistory(HISTORY_FILE)).served;
 app.listen(PORT, () => {
   console.log(`Finstagram → http://localhost:${PORT}`);
   if (!isFresh(cached)) rebuild().catch((e) => console.error('initial build failed:', e.message));

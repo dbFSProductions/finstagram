@@ -63,7 +63,11 @@ test('exclude keeps served posts out until the feeds run dry, then backfills fla
       if (feed.repeats) {
         sawRepeats = true;
         assert.ok(feed.fresh > 0 || served.size >= core.length, 'repeats only appear once the unseen pool is short');
-        assert.ok(core.filter((p) => !p.wildcard).findIndex((p) => p.repeat) >= feed.fresh, 'unseen posts come before the repeats');
+        for (const t of feed.topics) {
+          const mine = core.filter((p) => p.topic === t.id && !p.wildcard);
+          const firstRepeat = mine.findIndex((p) => p.repeat);
+          if (firstRepeat >= 0) assert.ok(mine.slice(firstRepeat).every((p) => p.repeat), `round ${round}: ${t.id} shows its unseen posts before its repeats`);
+        }
       } else {
         assert.equal(feed.repeats, 0);
       }
@@ -129,4 +133,104 @@ test('buildFeed pulls mock feeds end to end', async () => {
   } finally {
     await mock.close();
   }
+});
+
+test('titleKey keeps non-Latin titles distinct', async () => {
+  const { titleKey } = await import('../src/feed.js');
+  assert.notEqual(titleKey('道可道，非常道'), '');
+  assert.notEqual(titleKey('道可道，非常道'), titleKey('學而時習之'));
+  assert.equal(titleKey('Hello, World!'), titleKey('hello world'));
+});
+
+test('stripHtml leaves out-of-range numeric entities alone instead of throwing', () => {
+  assert.equal(stripHtml('a &#99999999; b &#233;'), 'a &#99999999; b é');
+});
+
+test('selectDistinct settles duplicates at pick time, so a narrower topic keeps what a broad one passed over', async () => {
+  const { selectDistinct } = await import('../src/feed.js');
+  const mk = (id, score, source = 's') => ({ id, title: `Story ${id}`, source, score });
+  const shared = [mk('a', 5), mk('b', 4), mk('c', 3), mk('d', 2)];
+  const buckets = [
+    { id: 'broad', weight: 1, items: [...shared, mk('x', 9, 't'), mk('y', 8, 't')] },
+    { id: 'narrow', weight: 1, items: shared },
+  ];
+  const taken = new Set();
+  const posts = selectDistinct(buckets, 4, taken);
+  assert.equal(posts.length, 4);
+  assert.equal(new Set(posts.map((p) => p.id)).size, 4, 'no story twice');
+  assert.ok(posts.filter((p) => shared.includes(p)).length >= 2, 'the narrow topic filled its two slots from the shared pool');
+  // A wildcard drawing on the same feeds still finds something left over.
+  const wild = selectDistinct([{ id: 'wild', weight: 1, items: shared }], 1, taken);
+  assert.equal(wild.length, 1);
+  assert.ok(!posts.includes(wild[0]));
+});
+
+test('a wildcard that shares every feed with a broad topic still gets its post', async () => {
+  const mock = await startMockFeeds();
+  try {
+    const fsp = await import('node:fs/promises');
+    const cfg = JSON.parse(await fsp.readFile(mock.interestsFile, 'utf8'));
+    const ai = cfg.topics.find((t) => t.id === 'ai');
+    cfg.topics = [ai];
+    cfg.postCount = 3;
+    cfg.cards = [];
+    cfg.wildcards = { slots: 1, topics: [{ id: 'wild-ai', name: 'Wild AI', between: ['ai'], feeds: ai.feeds }] };
+    await fsp.writeFile(mock.interestsFile, JSON.stringify(cfg));
+    const feed = await buildFeed({ interestsFile: mock.interestsFile, images: false, log: () => {}, random: () => 0 });
+    assert.equal(feed.postCount, 3);
+    const wild = feed.posts.filter((p) => p.wildcard);
+    assert.equal(wild.length, 1, 'wildcard is not starved by the topic it shares feeds with');
+    assert.equal(new Set(feed.posts.map((p) => p.id)).size, feed.posts.length, 'and it is not a duplicate');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('firstImageFromHtml skips icons and placeholders and reads lazy sources', async () => {
+  const { firstImageFromHtml } = await import('../src/feed.js');
+  const html = `<img src="https://s.test/icon.png" width="16" height="16">
+    <img src="data:image/gif;base64,R0lGOD" data-src="https://s.test/real.jpg">
+    <img src="https://s.test/later.jpg">`;
+  assert.equal(firstImageFromHtml(html), 'https://s.test/real.jpg');
+  assert.equal(firstImageFromHtml('<img src="/blank.gif" srcset="https://s.test/a-400.jpg 400w, https://s.test/a-1200.jpg 1200w">'), 'https://s.test/a-1200.jpg');
+  assert.equal(firstImageFromHtml('<p>no pictures</p>'), null);
+});
+
+test('a topic whose posts have all been seen keeps its share, filled with its own repeats', async () => {
+  const mock = await startMockFeeds();
+  try {
+    const opts = { interestsFile: mock.interestsFile, images: false, log: () => {}, random: () => 0.5 };
+    const first = await buildFeed(opts);
+    const zenIds = new Set(first.posts.filter((p) => p.topic === 'zen').map((p) => p.id));
+    assert.ok(zenIds.size > 0);
+    // Pretend every Zen post (and nothing else) has been served.
+    const all = await buildFeed({ ...opts, postCount: 400 });
+    const exclude = new Set(all.posts.filter((p) => p.topic === 'zen').map((p) => p.id));
+    const feed = await buildFeed({ ...opts, exclude });
+    const zen = feed.posts.filter((p) => p.topic === 'zen' && !p.wildcard);
+    assert.equal(zen.length, zenIds.size, 'Zen keeps its slots');
+    assert.ok(zen.every((p) => p.repeat), 'as repeats');
+    assert.ok(feed.posts.filter((p) => p.topic !== 'zen' && !p.kind).every((p) => !p.repeat), 'other topics stay fresh');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('stripHtml decodes Latin-1 named entities', () => {
+  assert.equal(stripHtml('Cat&agrave;leg &middot; Espa&ntilde;a &ccedil;a &Eacute;s'), 'Catàleg · España ça És');
+});
+
+test('loadInterests refuses duplicate ids and wildcards between unknown topics', async () => {
+  const { loadInterests } = await import('../src/feed.js');
+  const fsp = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const file = path.join(await fsp.mkdtemp(path.join(os.tmpdir(), 'finsta-cfg-')), 'interests.json');
+  const topic = (id) => ({ id, name: id, feeds: [] });
+  await fsp.writeFile(file, JSON.stringify({ topics: [topic('a'), topic('a')] }));
+  await assert.rejects(loadInterests(file), /unique.*repeated: a/);
+  await fsp.writeFile(file, JSON.stringify({ topics: [topic('a')], wildcards: { topics: [{ ...topic('a'), between: ['a'] }] } }));
+  await assert.rejects(loadInterests(file), /repeated: a/);
+  await fsp.writeFile(file, JSON.stringify({ topics: [topic('a')], wildcards: { topics: [{ ...topic('w'), between: ['a', 'typo'] }] } }));
+  await assert.rejects(loadInterests(file), /"w" sits between topics that don't exist: typo/);
 });

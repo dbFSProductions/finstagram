@@ -7,6 +7,10 @@ const STORE_SAVED = 'finsta.saved';
 const STORE_SEEN = 'finsta.seenTopics';
 const STORE_RELOADED = 'finsta.reloadedFor';
 const STORE_GEN = 'finsta.generatedAt';
+const STORE_PROGRESS = 'finsta.progress';   // { generatedAt, viewed: [ids], read: [ids] } for the current edition
+const STORE_EDITION = 'finsta.edition';     // the edition being read, kept until you choose to move on
+const KEEP_EDITION_MS = 3 * 864e5;          // an unfinished edition older than this just gives way
+const STARTED_AT = 5;                       // posts viewed before an edition counts as "started" (the first one is always on screen)
 const RESUME_CHECK_MS = 60 * 1000;
 
 /* ---------- icons (inline SVG, Instagram-ish line style) ---------- */
@@ -15,6 +19,7 @@ const I = {
   search: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>',
   heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C1 8.3 3 4.5 6.8 4.5c2 0 3.6 1.2 5.2 3 1.6-1.8 3.2-3 5.2-3 3.8 0 5.8 3.8 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>',
   heartFill: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C1 8.3 3 4.5 6.8 4.5c2 0 3.6 1.2 5.2 3 1.6-1.8 3.2-3 5.2-3 3.8 0 5.8 3.8 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3 5v13c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5z"/><path d="M12 6.5V19"/></svg>',
   comment: '<svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12z"/></svg>',
   share: '<svg viewBox="0 0 24 24"><path d="M21 3 3 10.5l7.5 3 3 7.5z"/><path d="M21 3 10.5 13.5"/></svg>',
   bookmark: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
@@ -37,18 +42,49 @@ const state = {
   loadedAt: 0,
   topicFilter: null,
   query: '',
-  likes: new Set(load(STORE_LIKES, [])),
+  likes: new Map(),   // id -> post snapshot, so a like outlives the feed it came from
   saved: new Map(Object.entries(load(STORE_SAVED, {}))),
   seenTopics: new Set(load(STORE_SEEN, [])),
   expanded: new Set(),
+  progress: { generatedAt: null, viewed: new Set(), read: new Set() },
+  pendingFeed: null,  // a newer build, held back while the current edition is unfinished
+  homeScroll: 0,
 };
+{
+  const p = load(STORE_PROGRESS, null);
+  if (p?.generatedAt) state.progress = { generatedAt: p.generatedAt, viewed: new Set(p.viewed || []), read: new Set(p.read || []) };
+}
+function persistProgress() {
+  try {
+    const p = state.progress;
+    localStorage.setItem(STORE_PROGRESS, JSON.stringify({ generatedAt: p.generatedAt, viewed: [...p.viewed], read: [...p.read] }));
+  } catch { /* private mode */ }
+}
 
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
 }
+// Likes used to be stored as a bare array of ids; those are upgraded to
+// snapshots once the feed they belong to has loaded (see migrateLikes).
+let legacyLikeIds = [];
+{
+  const raw = load(STORE_LIKES, {});
+  if (Array.isArray(raw)) legacyLikeIds = raw;
+  else for (const [id, p] of Object.entries(raw || {})) if (p && p.id) state.likes.set(id, p);
+}
+function migrateLikes(feed) {
+  if (!legacyLikeIds.length) return;
+  for (const id of legacyLikeIds) {
+    const p = feed.posts.find((x) => x.id === id);
+    if (p && !state.likes.has(id)) state.likes.set(id, p);
+  }
+  legacyLikeIds = [];
+  persist();
+}
+
 function persist() {
   try {
-    localStorage.setItem(STORE_LIKES, JSON.stringify([...state.likes]));
+    localStorage.setItem(STORE_LIKES, JSON.stringify(Object.fromEntries(state.likes)));
     localStorage.setItem(STORE_SAVED, JSON.stringify(Object.fromEntries(state.saved)));
     localStorage.setItem(STORE_SEEN, JSON.stringify([...state.seenTopics]));
   } catch { /* private mode etc. */ }
@@ -65,10 +101,12 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const topicOf = (id) => state.feed?.topics.find((t) => t.id === id) || { name: id, emoji: '✨', gradient: ['#405de6', '#e1306c'] };
 const gradVars = (t) => `--g1:${t.gradient[0]};--g2:${t.gradient[1]}`;
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const pathOf = (u) => { try { const p = new URL(u).pathname; return p === '/' ? '' : p; } catch { return ''; } };
 
 function timeAgo(iso) {
-  if (!iso) return '';
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  const t = Date.parse(iso || '');
+  if (Number.isNaN(t)) return '';
+  const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return 'now';
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
@@ -76,8 +114,8 @@ function timeAgo(iso) {
   return `${Math.floor(s / 86400 / 7)}w`;
 }
 function longDate(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
+  const d = new Date(iso || '');
+  if (Number.isNaN(d.getTime())) return '';
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
@@ -106,51 +144,88 @@ function nextBuild(feed) {
 const refreshLabel = () => (state.feedSource === 'static' ? 'Check for new posts' : 'Pull fresh posts');
 
 /* ---------- data ---------- */
+let feedRequest = 0;
 async function loadFeed({ refresh = false } = {}) {
+  const req = ++feedRequest;
   state.loading = true;
   state.error = null;
   render();
   $refresh.classList.add('spinning');
   const errors = [];
-  for (const base of FEED_URLS) {
+  // Once the live server has answered, a failed refresh keeps the current feed
+  // rather than quietly swapping in whatever stale feed.json sits on disk.
+  const urls = state.feedSource === 'api' ? FEED_URLS.filter((u) => u.startsWith('api')) : FEED_URLS;
+  for (const base of urls) {
     const url = refresh && base.startsWith('api') ? `${base}?refresh=1&_=${Date.now()}` : `${base}?_=${Date.now()}`;
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error(`${base}: HTTP ${res.status}`);
       const feed = await res.json();
+      if (req !== feedRequest) return; // a newer load is under way
       if (!Array.isArray(feed.posts)) throw new Error(`${base}: not a feed`);
-      state.feed = feed;
       state.feedSource = base.startsWith('api') ? 'api' : 'static';
       state.loadedAt = Date.now();
-      onNewFeed(feed, { announce: refresh });
+      migrateLikes(feed);
+      const kept = !refresh && !state.feed && load(STORE_EDITION, null);
+      if (kept?.generatedAt && kept.generatedAt !== feed.generatedAt && Array.isArray(kept.posts) && isUnfinished(kept)) {
+        state.feed = kept;            // carry on with the edition you were halfway through…
+        state.pendingFeed = feed;     // …and offer the new one
+      } else {
+        setFeed(feed, { announce: refresh });
+      }
       state.loading = false;
       $refresh.classList.remove('spinning');
       $refresh.title = refreshLabel();
       $refresh.setAttribute('aria-label', refreshLabel());
       render();
       updateAppIfStale(feed);
+      for (const sp of state.saved.values()) keepArticle(sp); // older saves made before articles were kept
       return;
     } catch (e) {
       errors.push(e.message);
     }
   }
+  if (req !== feedRequest) return;
   state.loading = false;
   state.error = errors.join('\n');
   $refresh.classList.remove('spinning');
+  if (state.feed) toast("Couldn't refresh · showing the feed you already had", 3200);
   render();
 }
 
-// A different build means different posts: forget what was expanded and which
-// story rings were "seen", so the new forty start clean. After a refresh, jump
-// to the top and say how much of the feed is genuinely new.
+function setFeed(feed, { announce = false } = {}) {
+  state.feed = feed;
+  state.pendingFeed = null;
+  onNewFeed(feed, { announce });
+  try { localStorage.setItem(STORE_EDITION, JSON.stringify(feed)); } catch { /* full or private mode */ }
+}
+
+// Core posts: the forty proper, without the wildcard and practice-card extras.
+const corePosts = (feed) => feed.posts.filter((p) => p.kind !== 'card' && !p.wildcard);
+const viewedCount = (feed) => (state.progress.generatedAt === feed.generatedAt ? corePosts(feed).filter((p) => state.progress.viewed.has(p.id)).length : 0);
+
+// Started but not finished, and not so old that it should just give way.
+function isUnfinished(feed) {
+  const seen = viewedCount(feed);
+  return seen >= STARTED_AT && seen < corePosts(feed).length - 2 && Date.now() - Date.parse(feed.generatedAt) < KEEP_EDITION_MS;
+}
+
+// A different build means different posts: forget what was expanded, which
+// story rings were "seen" and how far you got, so the new forty start clean.
+// After a refresh, jump to the top and say how much of the feed is genuinely new.
 function onNewFeed(feed, { announce }) {
   let last = null;
   try { last = localStorage.getItem(STORE_GEN); } catch { /* private mode */ }
   if (last !== feed.generatedAt) {
     state.expanded.clear();
     state.seenTopics.clear();
+    state.homeScroll = 0;
     persist();
     try { localStorage.setItem(STORE_GEN, feed.generatedAt); } catch { /* private mode */ }
+  }
+  if (state.progress.generatedAt !== feed.generatedAt) {
+    state.progress = { generatedAt: feed.generatedAt, viewed: new Set(), read: new Set() };
+    persistProgress();
   }
   if (announce) {
     window.scrollTo({ top: 0 });
@@ -189,10 +264,12 @@ async function checkStaticFeed({ silent }) {
     if (feed.generatedAt === state.feed.generatedAt) {
       const due = nextBuild(feed);
       if (!silent) toast(`Already up to date · built ${clock(feed.generatedAt)}${due ? `, next build about ${clock(due)}` : ''}`, 3200);
+    } else if (silent && isUnfinished(state.feed)) {
+      // Coming back to the app mid-feed: don't pull it out from under you.
+      if (state.pendingFeed?.generatedAt !== feed.generatedAt) { state.pendingFeed = feed; render(); }
     } else {
-      state.feed = feed;
       state.loadedAt = Date.now();
-      onNewFeed(feed, { announce: false });
+      setFeed(feed);
       render();
       window.scrollTo({ top: 0 });
       toast(`Newer feed, built ${clock(feed.generatedAt)} · ${newPostsLabel(feed)}`, 3200);
@@ -205,14 +282,21 @@ async function checkStaticFeed({ silent }) {
 
 // A home-screen web app resumes the page it had rather than reloading, and
 // Safari caches app.js besides, so a new build can sit unseen for days. The
-// build stamps a fingerprint of app.js into feed.json; when it stops matching
-// the script that is running, refetch past the cache and reload, once.
+// build stamps a fingerprint of the front end into feed.json; when it stops
+// matching what is running, refetch past the cache and reload, once.
+// Keep in step with appVersion() in scripts/build.js: sha1 of the three files'
+// sha1 hex digests, in this order.
+const APP_FILES = ['app.js', 'style.css', 'index.html'];
 async function runningAppVersion() {
   if (state.appVersion) return state.appVersion;
   try {
-    const buf = await (await fetch(import.meta.url)).arrayBuffer();
-    const digest = await crypto.subtle.digest('SHA-1', buf);
-    state.appVersion = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+    const hex = async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const parts = await Promise.all(APP_FILES.map(async (f) => {
+      const res = await fetch(new URL(f, import.meta.url));
+      if (!res.ok) throw new Error(f);
+      return hex(await res.arrayBuffer());
+    }));
+    state.appVersion = (await hex(new TextEncoder().encode(parts.join('')))).slice(0, 12);
   } catch { /* no crypto.subtle (plain http on a LAN): skip the check */ }
   return state.appVersion;
 }
@@ -226,7 +310,7 @@ async function updateAppIfStale(feed) {
   if (reloadedFor === feed.appVersion) return false;
   try { sessionStorage.setItem(STORE_RELOADED, feed.appVersion); } catch { /* private mode */ }
   toast('Updating Finstagram…', 5000);
-  await Promise.all(['app.js', 'style.css', location.pathname].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
+  await Promise.all([...APP_FILES.map((f) => new URL(f, import.meta.url).href), location.pathname].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
   location.reload();
   return true;
 }
@@ -248,6 +332,8 @@ function renderTabs() {
 
 function render() {
   renderTabs();
+  renderProgress();
+  queueMicrotask(observePosts);
 
   if (state.error && !state.feed) return ($view.innerHTML = renderError());
   if (state.loading && !state.feed) return ($view.innerHTML = renderSkeleton());
@@ -284,24 +370,68 @@ function renderStories() {
 
 function renderHome() {
   const { posts } = state.feed;
+  // A filter left over from an older edition whose topic is gone shows everything.
+  if (state.topicFilter && !state.feed.topics.some((t) => t.id === state.topicFilter)) state.topicFilter = null;
   const shown = state.topicFilter ? posts.filter((p) => p.topic === state.topicFilter) : posts;
   const note = state.topicFilter
     ? `<div class="filter-note"><span>${topicOf(state.topicFilter).emoji} ${shown.length} ${esc(topicOf(state.topicFilter).name)} post${shown.length === 1 ? '' : 's'}</span><button data-action="filter" data-topic="">Show all</button></div>`
     : '';
-  return `${renderStories()}${note}<div class="feed">${shown.map(renderPost).join('')}${renderCaughtUp(shown)}</div>`;
+  return `${renderStories()}${renderEditionNote()}${note}${renderResume()}<div class="feed">${shown.map(renderPost).join('')}${renderCaughtUp(shown)}</div>`;
+}
+
+function renderEditionNote() {
+  const next = state.pendingFeed;
+  if (!next || state.pendingDismissed === next.generatedAt) return '';
+  const core = corePosts(state.feed).length;
+  return `<div class="edition-note" role="status"><div><b>A newer feed is ready</b><span>Built ${longDate(next.generatedAt)}, ${clock(next.generatedAt)} · you're ${viewedCount(state.feed)} / ${core} through this one</span></div>
+    <div class="edition-actions"><button class="btn ghost small" data-action="keep-edition">Keep reading</button><button class="btn small" data-action="new-edition">Start new feed</button></div></div>`;
+}
+
+// "Continue where you left off": the furthest post you've scrolled to, when you're back at the top.
+function lastViewedIndex() {
+  const posts = state.feed.posts;
+  for (let i = posts.length - 1; i >= 0; i--) if (state.progress.viewed.has(posts[i].id)) return i;
+  return -1;
+}
+function renderResume() {
+  if (state.topicFilter || state.progress.generatedAt !== state.feed.generatedAt) return '';
+  const i = lastViewedIndex();
+  if (viewedCount(state.feed) < STARTED_AT || i >= state.feed.posts.length - 1) return '';
+  const core = corePosts(state.feed).length;
+  return `<button class="resume" data-action="resume" data-id="${state.feed.posts[i].id}">↓ Continue where you left off <span>${viewedCount(state.feed)} / ${core}</span></button>`;
+}
+
+function renderProgress() {
+  const el = document.getElementById('progress');
+  if (!el) return;
+  if (!state.feed) { el.textContent = ''; return; }
+  const core = corePosts(state.feed).length;
+  const n = viewedCount(state.feed);
+  el.textContent = n ? `${n}/${core}` : '';
+  el.title = n ? `You've scrolled through ${n} of ${core} posts` : '';
 }
 
 function renderCaughtUp(shown) {
   if (!shown.length) return `<div class="empty"><div class="glyph">🫥</div><h2>Nothing here right now</h2><p>None of this interest's feeds had anything recent. ${refreshLabel()}, or check its sources under Interests.</p></div>`;
-  const dated = state.feed.posts.map((p) => p.publishedAt).filter(Boolean).map(Date.parse);
+  // The date span of what was actually shown, not of the whole feed.
+  const dated = shown.map((p) => Date.parse(p.publishedAt || '')).filter((t) => !Number.isNaN(t));
   const oldest = dated.length ? Math.max(1, Math.round((Date.now() - Math.min(...dated)) / 864e5)) : null;
   const span = oldest ? ` from the last ${oldest === 1 ? 'day' : `${oldest} days`}` : '';
-  const what = state.topicFilter ? `all ${shown.length} ${esc(topicOf(state.topicFilter).name)} posts` : `all ${state.feed.posts.length} posts`;
   const repeats = shown.filter((p) => p.repeat).length;
   const encore = repeats ? ` ${repeats === 1 ? 'One of them was' : `${repeats} of them were`} marked "seen before": those feeds had nothing you hadn't already been shown.` : '';
+  if (state.topicFilter) {
+    const t = topicOf(state.topicFilter);
+    return `<div class="caught-up"><div class="check"><div>${I.check}</div></div>
+      <h2>You've finished ${esc(t.name)}</h2><p>That's all ${shown.length} ${esc(t.name)} post${shown.length === 1 ? '' : 's'}${span}.${encore}</p>
+      <button class="btn" data-action="filter" data-topic="">Back to all posts</button></div>`;
+  }
+  const core = corePosts(state.feed).length;
+  const extras = state.feed.posts.length - core;
+  const what = `all ${core} posts${extras ? ` + ${extras} extra${extras === 1 ? '' : 's'}` : ''}`;
+  const waiting = state.pendingFeed ? `<button class="btn" data-action="new-edition">Open the newer feed</button>` : '';
   return `<div class="caught-up"><div class="check"><div>${I.check}</div></div>
     <h2>You're all caught up</h2><p>You've seen ${what}${span}. That's the whole feed.${encore} Go build something.</p>
-    <button class="btn" data-action="refresh">${refreshLabel()}</button></div>`;
+    ${waiting || `<button class="btn ghost" data-action="refresh">${refreshLabel()}</button>`}</div>`;
 }
 
 function renderPost(p, { compact = false } = {}) {
@@ -311,13 +441,14 @@ function renderPost(p, { compact = false } = {}) {
   const saved = state.saved.has(p.id);
   const expanded = state.expanded.has(p.id);
   const media = p.image
-    ? `<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" >`
+    ? `<img src="${esc(p.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"${fallbackAttr(p)}>`
     : renderCard(p, t);
   const badge = p.video ? `<span class="badge">▶ Video</span>` : p.audio ? `<span class="badge">🎧 Podcast</span>` : p.wildcard ? `<span class="badge">🎲 Wildcard</span>` : p.repeat ? `<span class="badge">↺ Seen before</span>` : '';
   const sub = p.wildcard
     ? `🎲 Because you like ${p.wildcard.between.map(esc).join(' and ') || 'what you like'}`
     : [t.name, p.author ? esc(p.author) : null, host(p.url)].filter(Boolean).join(' · ');
-  return `<article class="post ${p.wildcard ? 'wild' : ''}" id="post-${p.id}" data-id="${p.id}">
+  const read = state.progress.read.has(p.id);
+  return `<article class="post ${p.wildcard ? 'wild' : ''} ${read ? 'read' : ''}" id="post-${p.id}" data-id="${p.id}">
     <header class="post-head">
       <a class="avatar" style="${gradVars(t)}" data-action="filter" data-topic="${t.id}" href="#home" aria-label="${esc(t.name)}"><span>${t.emoji}</span></a>
       <div class="post-meta">
@@ -329,7 +460,7 @@ function renderPost(p, { compact = false } = {}) {
     <a class="post-media ${p.video ? 'video' : p.image ? '' : 'square'}" href="${esc(p.url)}" target="_blank" rel="noopener" data-action="media">${media}${p.video ? '<span class="play" aria-hidden="true"></span>' : ''}${badge}<div class="big-heart">${I.heartFill}</div></a>
     <div class="post-actions">
       <button class="act like ${liked ? 'on' : ''}" data-action="like" aria-label="Like" aria-pressed="${liked}">${I.heart}</button>
-      <button class="act" data-action="open" aria-label="Read">${I.comment}</button>
+      <button class="act read-btn" data-action="open" aria-label="${p.video ? 'Watch' : 'Read'} “${esc(p.title)}”">${I.book}<span>${p.video ? 'Watch' : 'Read'}</span></button>
       <button class="act" data-action="share" aria-label="Share">${I.share}</button>
       <span class="spacer"></span>
       <button class="act save ${saved ? 'on' : ''}" data-action="save" aria-label="Save" aria-pressed="${saved}">${I.bookmark}</button>
@@ -340,12 +471,17 @@ function renderPost(p, { compact = false } = {}) {
       <div class="post-caption"><b>${esc(p.source)}</b> <a href="${esc(p.url)}" data-action="open" class="title">${esc(p.title)}</a>
         ${p.summary ? `<div class="summary ${expanded ? '' : 'clamped'}">${esc(p.summary)}</div>${p.summary.length > 110 && !expanded ? `<button class="more-btn" data-action="expand">more</button>` : ''}` : ''}
       </div>
-      ${p.audio && expanded ? `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>` : ''}
+      ${p.audio ? `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>` : ''}
       <div class="post-links"><a href="${esc(p.url)}" target="_blank" rel="noopener">Read on ${esc(host(p.url))}</a></div>
+      ${p.imageCredit ? renderCredit(p.imageCredit) : ''}
       <div class="post-time">${longDate(p.publishedAt)}</div>
     </div>
   </article>`;
 }
+
+// A stand-in picture (see src/images.js) for when the post's own won't load.
+const fallbackAttr = (p) => (p.imageFallback?.image ? ` data-fallback="${esc(p.imageFallback.image)}"` : '');
+const renderCredit = (c) => `<div class="post-credit">Picture: <a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.label)}</a> · Wikipedia</div>`;
 
 function renderCard(p, t) {
   return `<div class="post-card" style="${gradVars(t)}"><div class="emoji">${t.emoji}</div><div class="card-title">${esc(p.title)}</div><div class="card-source">${esc(p.source)}</div></div>`;
@@ -374,7 +510,7 @@ function renderPracticeCard(p) {
 
 function renderCollection(kind) {
   const posts = kind === 'liked'
-    ? state.feed.posts.filter((p) => state.likes.has(p.id))
+    ? [...state.likes.values()].reverse()
     : [...state.saved.values()].reverse();
   const title = kind === 'liked' ? 'Posts you liked' : 'Saved';
   if (!posts.length) {
@@ -390,7 +526,7 @@ function renderSearch() {
     ${posts.length ? '' : `<div class="empty"><h2>No results</h2><p>Nothing in this feed matches “${esc(state.query)}”.</p></div>`}
     <div class="grid">${posts.map((p) => {
       const t = topicOf(p.topic);
-      return `<a class="tile" href="#home" data-action="jump" data-id="${p.id}" style="${gradVars(t)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<div class="tile-text"><span>${esc(p.title)}</span></div><span class="tile-emoji">${t.emoji}</span></a>`;
+      return `<a class="tile" href="#home" data-action="jump" data-id="${p.id}" style="${gradVars(t)}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"${fallbackAttr(p)}>` : ''}<div class="tile-text"><span>${esc(p.title)}</span></div><span class="tile-emoji">${t.emoji}</span></a>`;
     }).join('')}</div>`;
 }
 
@@ -416,8 +552,9 @@ function renderProfile() {
         <div class="num">${t.count}</div>
       </li>`).join('')}</ul>
     <details class="sources"><summary>Sources (${totalSources})</summary><ul>
-      ${f.sources.ok.map((s) => `<li><span class="ok">●</span><span class="url">${esc(s.name)} — ${esc(host(s.url))} (${s.items})</span></li>`).join('')}
-      ${f.sources.failed.map((s) => `<li><span class="bad">●</span><span class="url">${esc(host(s.url))} — ${esc(s.error)}</span></li>`).join('')}
+      ${f.sources.failed.map((s) => `<li><span class="bad">●</span><span class="url">${esc(s.name || host(s.url))} · ${esc(topicOf(s.topic).name)} — ${esc(s.error)}<br><small>${esc(host(s.url))}${esc(pathOf(s.url))}</small></span></li>`).join('')}
+      ${f.sources.ok.filter((s) => s.warning).map((s) => `<li><span class="warn">●</span><span class="url">${esc(s.name)} · ${esc(topicOf(s.topic).name)} — ${esc(s.warning)}</span></li>`).join('')}
+      ${f.sources.ok.filter((s) => !s.warning).map((s) => `<li><span class="ok">●</span><span class="url">${esc(s.name)} — ${esc(host(s.url))} (${s.items})</span></li>`).join('')}
     </ul></details>
     <p class="howto">To add an interest, add a topic to <code>interests.json</code> and restart the server (or re-run <code>npm run build</code>). Each topic just needs a name, an emoji, a couple of colours and some RSS feeds.</p>
   </div>`;
@@ -428,12 +565,12 @@ function postFromEl(el) {
   const art = el.closest('.post');
   if (!art) return null;
   const id = art.dataset.id;
-  return state.feed.posts.find((p) => p.id === id) || state.saved.get(id) || null;
+  return state.feed.posts.find((p) => p.id === id) || state.saved.get(id) || state.likes.get(id) || null;
 }
 
 function toggleLike(p, { force } = {}) {
   const on = force ?? !state.likes.has(p.id);
-  if (on) state.likes.add(p.id); else state.likes.delete(p.id);
+  if (on) state.likes.set(p.id, p); else state.likes.delete(p.id);
   persist();
   const art = document.getElementById(`post-${p.id}`);
   if (!art) return;
@@ -441,13 +578,16 @@ function toggleLike(p, { force } = {}) {
   btn.classList.toggle('on', on);
   btn.setAttribute('aria-pressed', String(on));
   let likes = art.querySelector('.post-likes');
+  if (state.view === 'liked' && !on) return render();
   if (on && !likes) art.querySelector('.post-body').insertAdjacentHTML('afterbegin', '<div class="post-likes">Liked by you</div>');
   if (!on && likes) likes.remove();
   if (on) {
-    const big = art.querySelector('.big-heart');
-    big.classList.remove('pop');
-    void big.offsetWidth;
-    big.classList.add('pop');
+    const big = art.querySelector('.big-heart'); // gone while a video is playing in place
+    if (big) {
+      big.classList.remove('pop');
+      void big.offsetWidth;
+      big.classList.add('pop');
+    }
   }
 }
 
@@ -455,6 +595,7 @@ function toggleSave(p) {
   const on = !state.saved.has(p.id);
   if (on) state.saved.set(p.id, p); else state.saved.delete(p.id);
   persist();
+  if (on) keepArticle(p); else articleStore.del(p.id);
   const art = document.getElementById(`post-${p.id}`);
   const btn = art?.querySelector('.act.save');
   btn?.classList.toggle('on', on);
@@ -536,6 +677,8 @@ function sanitizeArticle(html, base) {
 }
 
 let readerPost = null;
+let readerOpener = null;   // the element that opened the reader, focused again on close
+const $app = document.getElementById('app');
 
 function readerShell(p, body) {
   const t = topicOf(p.topic);
@@ -566,8 +709,12 @@ function readerFallback(p, why) {
 }
 
 async function openReader(p) {
-  if (!readerPost) history.pushState({ reader: p.id }, '', location.href);
+  if (!readerPost) {
+    history.pushState({ reader: p.id }, '', location.href);
+    readerOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  }
   readerPost = p;
+  $app.inert = true;   // the feed behind the sheet can't be tabbed into or read out
   $reader.innerHTML = readerShell(p, readerSkeleton());
   $reader.hidden = false;
   document.body.classList.add('no-scroll');
@@ -585,7 +732,8 @@ async function openReader(p) {
   if (readerPost !== p) return;
   const body = $reader.querySelector('#reader-body');
   const frag = sanitizeArticle(article.content, article.url || p.url);
-  if (p.image && !frag.querySelector('img')) {
+  // A stand-in picture (credited, from Wikipedia) isn't the article's own, so it isn't passed off as one here.
+  if (p.image && !p.imageCredit && !frag.querySelector('img')) {
     const hero = document.createElement('img');
     hero.src = p.image; hero.alt = ''; hero.className = 'reader-hero'; hero.referrerPolicy = 'no-referrer';
     frag.prepend(hero);
@@ -596,9 +744,50 @@ async function openReader(p) {
   $reader.querySelector('#reader-byline').textContent = byline.join(' · ');
 }
 
+// Saved posts keep their own copy of the article in IndexedDB, so they stay
+// readable after the post rotates out of the feed (or the static build that
+// captured it is replaced), and offline.
+const articleStore = (() => {
+  let dbp = null;
+  const db = () => (dbp ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open('finsta', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('articles');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }));
+  const run = (mode, fn) => db().then((d) => new Promise((resolve, reject) => {
+    const tx = d.transaction('articles', mode);
+    const r = fn(tx.objectStore('articles'));
+    tx.oncomplete = () => resolve(r?.result);
+    tx.onerror = () => reject(tx.error);
+  }));
+  return {
+    get: (id) => run('readonly', (s) => s.get(id)).catch(() => undefined),
+    put: (id, a) => run('readwrite', (s) => s.put(a, id)).catch(() => {}),
+    del: (id) => run('readwrite', (s) => s.delete(id)).catch(() => {}),
+  };
+})();
+
+async function keepArticle(p) {
+  if (p.video || p.kind) return;
+  try {
+    if (await articleStore.get(p.id)) return;
+    const a = await fetchArticleRemote(p);
+    if (state.saved.has(p.id)) await articleStore.put(p.id, a);
+  } catch { /* the reader will try again when it's opened */ }
+}
+
+async function loadArticle(p) {
+  const kept = await articleStore.get(p.id);
+  if (kept) return kept;
+  const a = await fetchArticleRemote(p);
+  if (state.saved.has(p.id)) articleStore.put(p.id, a);
+  return a;
+}
+
 // Live server first; on a static host (no API, the 404 comes back as HTML)
 // use the copy captured by `npm run build` under articles/.
-async function loadArticle(p) {
+async function fetchArticleRemote(p) {
   const res = await fetch(`api/article?id=${encodeURIComponent(p.id)}&url=${encodeURIComponent(p.url)}`, { cache: 'no-store' });
   if (/json/i.test(res.headers.get('content-type') || '')) {
     const data = await res.json();
@@ -616,6 +805,9 @@ function closeReader({ pop = true } = {}) {
   $reader.hidden = true;
   $reader.innerHTML = '';
   document.body.classList.remove('no-scroll');
+  $app.inert = false;
+  if (readerOpener?.isConnected) readerOpener.focus({ preventScroll: true });
+  readerOpener = null;
   if (pop && history.state?.reader) history.back();
 }
 
@@ -626,6 +818,11 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeReade
 window.addEventListener('popstate', () => closeReader({ pop: false }));
 
 function open(p) {
+  if (!state.progress.read.has(p.id)) {
+    state.progress.read.add(p.id);
+    persistProgress();
+    document.getElementById(`post-${p.id}`)?.classList.add('read');
+  }
   if (p.video) return playVideo(p);
   openReader(p);
 }
@@ -651,6 +848,7 @@ function onMediaClick(e, p) {
     toggleLike(p, { force: true });
     return;
   }
+  clearTimeout(tapTimer); // a pending single tap on another post is dropped, not opened late
   lastTapId = p.id;
   tapTimer = setTimeout(() => { tapTimer = null; open(p); }, 260);
 }
@@ -666,7 +864,29 @@ document.addEventListener('click', (e) => {
     const id = el.dataset.topic || null;
     state.topicFilter = id;
     if (id) { state.seenTopics.add(id); persist(); }
-    go('home');
+    go('home', { top: true });
+    return;
+  }
+  if (action === 'new-edition' && state.pendingFeed) {
+    setFeed(state.pendingFeed);
+    state.topicFilter = null;
+    render();
+    window.scrollTo({ top: 0 });
+    toast(newPostsLabel(state.feed), 3200);
+    return;
+  }
+  if (action === 'keep-edition') {
+    state.pendingDismissed = state.pendingFeed?.generatedAt;
+    $view.querySelector('.edition-note')?.remove();
+    return;
+  }
+  if (action === 'resume') {
+    const art = document.getElementById(`post-${el.dataset.id}`);
+    if (art) {
+      art.scrollIntoView({ block: 'start' });
+      window.scrollBy(0, -(document.querySelector('.topbar').offsetHeight));
+      art.classList.add('flash');
+    }
     return;
   }
   if (action === 'jump') {
@@ -690,9 +910,8 @@ document.addEventListener('click', (e) => {
   if (action === 'media') return onMediaClick(e, p);
   if (action === 'expand') {
     state.expanded.add(p.id);
-    el.previousElementSibling.classList.remove('clamped');
+    el.previousElementSibling?.classList.remove('clamped');
     el.remove();
-    if (p.audio) el.closest('.post-body').querySelector('.post-caption').insertAdjacentHTML('afterend', `<div class="audio-wrap"><audio controls preload="none" src="${esc(p.audio)}"></audio></div>`);
   }
 });
 
@@ -715,13 +934,19 @@ document.querySelectorAll('.tab').forEach((t) => {
   t.innerHTML = v === 'me' ? '<div class="me-ring"><div>🪴</div></div>' : I[{ home: 'home', search: 'search', liked: 'heart', saved: 'bookmark' }[v]];
 });
 
-function go(view) {
+function go(view, { top = false } = {}) {
   const same = state.view === view;
+  if (state.view === 'home' && !same) state.homeScroll = window.scrollY; // come back to where you were
   state.view = view;
   if (location.hash !== `#${view}`) history.replaceState(null, '', `#${view}`);
   render();
-  window.scrollTo({ top: 0 });
-  $view.querySelector('.story.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  window.scrollTo({ top: view === 'home' && !same && !top ? state.homeScroll : 0 });
+  // Bring the active story circle into view by scrolling the strip sideways only, never the page.
+  const story = $view.querySelector('.story.active');
+  const strip = story?.parentElement;
+  if (story && strip && (story.offsetLeft < strip.scrollLeft || story.offsetLeft + story.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
+    strip.scrollLeft = story.offsetLeft - 12;
+  }
   if (view === 'search' && !same) $view.querySelector('#q')?.focus({ preventScroll: true });
 }
 
@@ -737,15 +962,48 @@ document.addEventListener('load', (e) => {
 document.addEventListener('error', (e) => {
   const img = e.target;
   if (img.tagName !== 'IMG') return;
+  const fallback = img.dataset.fallback;
+  if (fallback && img.getAttribute('src') !== fallback) {
+    delete img.dataset.fallback;
+    img.src = fallback;   // the feed's own picture was blocked or broken: use the looked-up one
+    const fp = postFromEl(img);
+    const body = img.closest('.post')?.querySelector('.post-body');
+    if (fp?.imageFallback?.credit && body) {
+      body.querySelector('.post-credit')?.remove();
+      body.querySelector('.post-links')?.insertAdjacentHTML('afterend', renderCredit(fp.imageFallback.credit));
+    }
+    return;
+  }
   const media = img.closest('.post-media');
   const p = postFromEl(img);
-  if (media && p) {
+  if (media && p && !img.classList.contains('reader-hero')) {
     media.classList.add('square');
-    media.innerHTML = renderCard(p, topicOf(p.topic)) + `<div class="big-heart">${I.heartFill}</div>`;
-  } else if (img.closest('.tile')) {
+    img.outerHTML = renderCard(p, topicOf(p.topic));   // keeps the play button, badges and heart
+  } else if (img.closest('.tile') || img.classList.contains('reader-hero')) {
     img.remove();
   }
 }, true);
+
+// Progress: a post counts as viewed once most of it has been on screen.
+const viewObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  let changed = false;
+  for (const e of entries) {
+    const id = e.target.dataset.id;
+    if (!e.isIntersecting || !id || !state.feed || state.progress.generatedAt !== state.feed.generatedAt) continue;
+    if (!state.progress.viewed.has(id) && state.feed.posts.some((p) => p.id === id)) { state.progress.viewed.add(id); changed = true; }
+    viewObserver.unobserve(e.target);
+  }
+  if (changed) {
+    renderProgress();
+    clearTimeout(viewObserver.t);
+    viewObserver.t = setTimeout(persistProgress, 500);
+  }
+}, { threshold: 0.6 }) : null;
+function observePosts() {
+  if (!viewObserver || state.view !== 'home') return;
+  viewObserver.disconnect();
+  for (const el of $view.querySelectorAll('.feed > .post')) if (!state.progress.viewed.has(el.dataset.id)) viewObserver.observe(el);
+}
 
 state.view = ['home', 'search', 'liked', 'saved', 'me'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
 loadFeed();

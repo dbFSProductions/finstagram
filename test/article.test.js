@@ -51,6 +51,9 @@ test('fetchArticle pulls a page over HTTP and rejects non-HTML responses', async
     const dir = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'finsta-articles-')), 'articles');
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'stale.json'), '{}');
+    const old = new Date(Date.now() - 30 * 864e5);
+    await fs.utimes(path.join(dir, 'stale.json'), old, old);
+    await fs.writeFile(path.join(dir, 'kept.json'), '{"content":"from an earlier build"}');
     const posts = [
       { id: 'ok1', url: `${base}/story` },
       { id: 'gone', url: `${base}/missing` },
@@ -58,9 +61,18 @@ test('fetchArticle pulls a page over HTTP and rejects non-HTML responses', async
     ];
     const captured = await prefetchArticles(posts, dir, { concurrency: 2 });
     assert.equal(captured, 1);
-    assert.deepEqual((await fs.readdir(dir)).sort(), ['ok1.json'], 'captures readable posts, skips failures and cards, clears stale files');
+    assert.deepEqual((await fs.readdir(dir)).sort(), ['kept.json', 'ok1.json'], 'captures readable posts, skips failures and cards, keeps recent captures, clears old ones');
+    assert.equal(await prefetchArticles([{ id: 'ok1', url: `${base}/story` }], dir), 0, 'an article already captured is not fetched again');
     assert.match(JSON.parse(await fs.readFile(path.join(dir, 'ok1.json'), 'utf8')).content, /Lorem ipsum/);
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test('extractArticle swaps lazy-load placeholders for the real picture', () => {
+  const html = `<html><head><title>T</title></head><body><article><h1>T</h1>${PARA.repeat(6)}
+    <figure><img src="data:image/gif;base64,R0lGOD" data-src="https://s.test/real.jpg" alt=""></figure>${PARA}</article></body></html>`;
+  const a = extractArticle(html, 'https://s.test/story');
+  assert.match(a.content, /https:\/\/s\.test\/real\.jpg/);
+  assert.ok(!/data:image/.test(a.content));
 });

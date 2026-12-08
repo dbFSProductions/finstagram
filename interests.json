@@ -13,6 +13,8 @@
     "mute: keywords that drop a post from every topic and wildcard, whatever feed it came from,",
     "unless the post also mentions something on the unmute list (the muted subject is part of something you follow).",
     "A feed can also be a YouTube channel: { youtube: \"@handle\", name }. Its videos play right in the feed.",
+    "imageQueries: Wikipedia article titles whose lead pictures stand in for a post that has no picture of its own",
+    "(and back up one that fails to load). Posts first try a Wikipedia search on their own title; this pool is the fallback.",
     "wildcards: extra interests that sit between two of the topics above (between: [id, id]). One is drawn",
     "at random every build and gets `slots` posts, so the feed has a small surprise in it each time."
   ],
@@ -67,6 +69,14 @@
       "gradient": [
         "#6a11cb",
         "#2575fc"
+      ],
+      "imageQueries": [
+        "Neural network (machine learning)",
+        "Graphics processing unit",
+        "Data center",
+        "Alan Turing",
+        "Supercomputer",
+        "Integrated circuit"
       ],
       "weight": 6,
       "boost": [
@@ -230,6 +240,15 @@
       "gradient": [
         "#0f2027",
         "#6a11cb"
+      ],
+      "imageQueries": [
+        "Navier–Stokes equations",
+        "Riemann hypothesis",
+        "Paul Erdős",
+        "Mandelbrot set",
+        "Lean (proof assistant)",
+        "Blackboard",
+        "Prime number"
       ],
       "weight": 4,
       "boost": [
@@ -477,6 +496,15 @@
         "#c94b4b",
         "#4b134f"
       ],
+      "imageQueries": [
+        "The School of Athens",
+        "Socrates",
+        "Immanuel Kant",
+        "Ludwig Wittgenstein",
+        "Baruch Spinoza",
+        "The Thinker",
+        "Library of Alexandria"
+      ],
       "weight": 4,
       "boost": [
         "Wittgenstein",
@@ -571,6 +599,15 @@
       "gradient": [
         "#b31217",
         "#e52d27"
+      ],
+      "imageQueries": [
+        "Confucius",
+        "Laozi",
+        "Zhuangzi",
+        "Warring States period",
+        "Temple of Confucius, Qufu",
+        "Bamboo and wooden slips",
+        "Chinese calligraphy"
       ],
       "weight": 4,
       "boost": [
@@ -685,6 +722,15 @@
         "#134e5e",
         "#71b280"
       ],
+      "imageQueries": [
+        "Ryōan-ji",
+        "Ensō",
+        "Zen garden",
+        "Kinkaku-ji",
+        "Dōgen",
+        "Japanese tea ceremony",
+        "Eihei-ji"
+      ],
       "weight": 3,
       "boost": [
         "zen",
@@ -734,6 +780,15 @@
       "gradient": [
         "#11998e",
         "#38ef7d"
+      ],
+      "imageQueries": [
+        "Raspberry Pi",
+        "Arduino",
+        "Breadboard",
+        "Printed circuit board",
+        "Soldering iron",
+        "Oscilloscope",
+        "Microcontroller"
       ],
       "weight": 5,
       "boost": [
@@ -857,6 +912,15 @@
       "gradient": [
         "#8e9eab",
         "#3a3f44"
+      ],
+      "imageQueries": [
+        "Roman Forum",
+        "Colosseum",
+        "Alhambra",
+        "Pont du Gard",
+        "Hadrian's Wall",
+        "Aqueduct of Segovia",
+        "Mezquita"
       ],
       "weight": 5,
       "boost": [
@@ -998,6 +1062,15 @@
       "gradient": [
         "#f7971e",
         "#ffd200"
+      ],
+      "imageQueries": [
+        "Effects unit",
+        "Distortion (music)",
+        "Fuzzbox",
+        "Guitar amplifier",
+        "Fender Stratocaster",
+        "Gibson Les Paul",
+        "Wah-wah pedal"
       ],
       "weight": 4,
       "boost": [
@@ -1194,6 +1267,15 @@
         "#e65c00",
         "#f9d423"
       ],
+      "imageQueries": [
+        "Rosetta Stone",
+        "Latin alphabet",
+        "Romance languages",
+        "Catalan language",
+        "Oxford English Dictionary",
+        "Vulgar Latin",
+        "Codex"
+      ],
       "weight": 4,
       "boost": [
         "etymology",
@@ -1304,6 +1386,15 @@
         "#1d976c",
         "#93f9b9"
       ],
+      "imageQueries": [
+        "Notebook",
+        "Fountain pen",
+        "Desk",
+        "Pomodoro Technique",
+        "Calendar",
+        "Hourglass",
+        "Index card"
+      ],
       "weight": 3,
       "boost": [
         "focus",
@@ -1389,6 +1480,15 @@
       "gradient": [
         "#2c2c54",
         "#9b5c3f"
+      ],
+      "imageQueries": [
+        "Savile Row",
+        "Suit",
+        "Tailor",
+        "Necktie",
+        "Oxford shoe",
+        "Pocket square",
+        "Tweed (cloth)"
       ],
       "weight": 4,
       "boost": [
@@ -1491,6 +1591,13 @@
           "#4b134f",
           "#2575fc"
         ],
+        "imageQueries": [
+          "Chinese room",
+          "Alan Turing",
+          "René Descartes",
+          "Automaton",
+          "Turing test"
+        ],
         "between": [
           "ai",
           "philosophy"
@@ -1528,6 +1635,13 @@
         "gradient": [
           "#134e5e",
           "#4b134f"
+        ],
+        "imageQueries": [
+          "Meditation",
+          "Electroencephalography",
+          "William James",
+          "Mindfulness",
+          "Human brain"
         ],
         "between": [
           "zen",
@@ -1576,6 +1690,13 @@
           "#11998e",
           "#f7971e"
         ],
+        "imageQueries": [
+          "Modular synthesizer",
+          "Moog synthesizer",
+          "Eurorack",
+          "Synthesizer",
+          "Theremin"
+        ],
         "between": [
           "electronics",
           "guitar"
@@ -1616,6 +1737,14 @@
           "#8e9eab",
           "#e65c00"
         ],
+        "imageQueries": [
+          "Virgil",
+          "Cicero",
+          "Marcus Aurelius",
+          "Papyrus",
+          "Pantheon, Rome",
+          "Library of Celsus"
+        ],
         "between": [
           "history",
           "language"
@@ -1648,6 +1777,14 @@
         "gradient": [
           "#b31217",
           "#3a3f44"
+        ],
+        "imageQueries": [
+          "Silk Road",
+          "Samarkand",
+          "Dunhuang",
+          "Bactrian camel",
+          "Marco Polo",
+          "Mogao Caves"
         ],
         "between": [
           "china",
@@ -1700,6 +1837,13 @@
           "#71b280",
           "#1d976c"
         ],
+        "imageQueries": [
+          "Walden",
+          "Tea",
+          "Japanese garden",
+          "Forest bathing",
+          "Hammock"
+        ],
         "between": [
           "zen",
           "productivity"
@@ -1734,6 +1878,13 @@
         "gradient": [
           "#38ef7d",
           "#6a11cb"
+        ],
+        "imageQueries": [
+          "Microcontroller",
+          "ESP32",
+          "Raspberry Pi Pico",
+          "Arduino",
+          "Edge computing"
         ],
         "between": [
           "ai",
@@ -1770,6 +1921,13 @@
         "gradient": [
           "#e52d27",
           "#f9d423"
+        ],
+        "imageQueries": [
+          "Chinese characters",
+          "Oracle bone script",
+          "Chinese calligraphy",
+          "Kangxi Dictionary",
+          "Seal script"
         ],
         "between": [
           "language",
@@ -1816,6 +1974,13 @@
           "#2c5364",
           "#38ef7d"
         ],
+        "imageQueries": [
+          "Software-defined radio",
+          "Antenna (radio)",
+          "Amateur radio",
+          "Shortwave radio",
+          "Yagi–Uda antenna"
+        ],
         "between": [
           "electronics"
         ],
@@ -1847,6 +2012,13 @@
           "#93f9b9",
           "#2575fc"
         ],
+        "imageQueries": [
+          "Zettelkasten",
+          "Commonplace book",
+          "Card catalog",
+          "Memex",
+          "Index card"
+        ],
         "between": [
           "productivity",
           "ai"
@@ -1877,6 +2049,13 @@
         "gradient": [
           "#9b5c3f",
           "#3a3f44"
+        ],
+        "imageQueries": [
+          "Savile Row",
+          "Harris Tweed",
+          "Tailor",
+          "Loom",
+          "Shoemaking"
         ],
         "between": [
           "menswear-tailored",
@@ -1945,6 +2124,13 @@
           "#71b280",
           "#ffd200"
         ],
+        "imageQueries": [
+          "Ambient music",
+          "Brian Eno",
+          "Drone music",
+          "Tape loop",
+          "Effects unit"
+        ],
         "between": [
           "zen",
           "guitar"
@@ -1981,6 +2167,13 @@
         "gradient": [
           "#f9d423",
           "#6a11cb"
+        ],
+        "imageQueries": [
+          "Large language model",
+          "Rosetta Stone",
+          "Machine translation",
+          "Etymology",
+          "Printing press"
         ],
         "between": [
           "language",

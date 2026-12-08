@@ -296,6 +296,8 @@ svg { display: block; }
 .more-btn { color: var(--text-2); }
 .post-links { margin-top: 6px; font-size: 14px; color: var(--text-2); }
 .post-links a { color: var(--text-2); }
+.post-credit { margin-top: 4px; font-size: 11px; color: var(--text-2); opacity: 0.8; }
+.post-credit a { color: inherit; }
 .post-time {
   margin-top: 6px;
   font-size: 10px; letter-spacing: 0.3px; text-transform: uppercase;
@@ -434,6 +436,7 @@ svg { display: block; }
 .sources ul { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--text-2); }
 .sources li { padding: 4px 0; display: flex; gap: 8px; align-items: baseline; }
 .sources li .ok { color: #2ecc71; }
+.sources li .warn { color: #f5a623; }
 .sources li .bad { color: var(--like); }
 .sources li span.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .howto { margin-top: 18px; font-size: 13px; color: var(--text-2); }
@@ -581,3 +584,25 @@ body.no-scroll { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- finishing the feed ---------- */
+.progress { align-self: center; font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.act.read-btn { width: auto; padding: 0 12px 0 8px; gap: 5px; display: flex; border-radius: 20px; font-size: 14px; font-weight: 600; color: var(--text); }
+.act.read-btn svg { width: 22px; height: 22px; }
+.post.read .post-media > img { opacity: 0.82; }
+.post.read .read-btn span::after { content: " again"; font-weight: 400; color: var(--text-2); }
+.edition-note {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 12px; padding: 12px 14px;
+  border: 1px solid var(--border-soft); border-radius: 12px; font-size: 13px;
+}
+.edition-note b { display: block; font-weight: 600; }
+.edition-note span { color: var(--text-2); }
+.edition-actions { display: flex; gap: 8px; }
+.btn.small { padding: 6px 12px; font-size: 13px; }
+.resume {
+  display: flex; justify-content: space-between; align-items: center; width: calc(100% - 24px);
+  margin: 10px 12px 0; padding: 10px 14px; border-radius: 12px;
+  background: var(--border-soft); font-size: 14px; font-weight: 600; text-align: left;
+}
+.resume span { font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
