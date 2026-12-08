@@ -8,7 +8,7 @@ you get the "You're all caught up" screen and your afternoon back.
 Interests out of the box: AI (with release news straight from the labs), the big open problems AI is
 being pointed at (the Millennium Prize problems, Erdős problems, what a machine-checked proof means),
 philosophy, ancient Chinese thought (Confucius, Laozi, Zhuangzi, the Warring States),
-Zen, home electronics (Raspberry Pi, Daisy Seed, Arduino), history (Rome, Spain,
+Zen, Catalan culture, language and music, home electronics (Raspberry Pi, Daisy Seed, Arduino), history (Rome, Spain,
 empires in general), guitar effects, language and etymology (Romance languages especially),
 personal productivity and men's tailored fashion. Adding more is a JSON edit. Each
 build also throws in one wildcard interest drawn from where those overlap, and a
@@ -116,9 +116,10 @@ the Interests tab, so a dead URL never breaks the app.
 
 Two more sections in `interests.json`, both optional:
 
-**`cards`** are nudges towards another app. Each has a `url`, a `cta` and a list of
-`messages`; every build picks one message and drops it into the feed as a card
-near the top. The one shipped points at Xerra, the Catalan pronunciation trainer
+**`cards`** are nudges towards another app. Each has a `url`, a `cta`, an optional
+`image` (a picture under `public/`, like `cards/xerra.svg`, or an https URL) and a
+list of `messages`; every build picks one message and drops it into the feed as a
+card near the top, written over the picture. The one shipped points at Xerra, the Catalan pronunciation trainer
 from `listen-record-learn`, and its messages mention things you can only do over
 there (road mode, level 2, favourites) so the itch has somewhere to go.
 

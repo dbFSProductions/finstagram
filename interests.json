@@ -7,7 +7,7 @@
     "keeps only items whose title or summary mention one of the keywords (handy for broad feeds).",
     "Dead feeds are skipped with a warning; nothing breaks.",
     "cards: apps to be nudged towards. Each has a url, cta and a list of messages; one message is picked",
-    "per build and dropped into the feed as a practice card near the top.",
+    "per build and dropped into the feed as a practice card near the top. Optional image: a picture in public/ (cards/xerra.svg) or an https URL.",
     "Feed options: official: true marks a company's own announcements (tagged ✓ Official and lifted a little),",
     "exclude: [keywords] drops matching items, and format names a reader in src/scrapers.js for official pages that have no RSS.",
     "mute: keywords that drop a post from every topic and wildcard, whatever feed it came from,",
@@ -1379,6 +1379,91 @@
       ]
     },
     {
+      "id": "catalan",
+      "name": "Catalan",
+      "emoji": "🌹",
+      "gradient": [
+        "#f6b21b",
+        "#da121a"
+      ],
+      "imageQueries": [
+        "Castell",
+        "Sardana",
+        "Palau de la Música Catalana",
+        "Sagrada Família",
+        "Park Güell",
+        "Montserrat (mountain)",
+        "Correfoc",
+        "Casa Batlló"
+      ],
+      "weight": 4,
+      "boost": [
+        "Catalan",
+        "català",
+        "catalana",
+        "llengua",
+        "música",
+        "cançó",
+        "concert",
+        "festival",
+        "castellers",
+        "castell",
+        "sardana",
+        "Sant Jordi",
+        "Mercè",
+        "Gaudí",
+        "Llull",
+        "Rodoreda",
+        "Barcelona",
+        "València",
+        "Mallorca"
+      ],
+      "feeds": [
+        {
+          "url": "https://en.ara.cat/rss/category/section/1000021/",
+          "name": "Ara in English: Culture"
+        },
+        {
+          "url": "https://www.vilaweb.cat/categoria/cultura/feed/",
+          "name": "VilaWeb Cultura"
+        },
+        {
+          "url": "https://english.vilaweb.cat/noticies/feed",
+          "name": "VilaWeb English",
+          "include": [
+            "Catalan language",
+            "culture",
+            "cultural",
+            "music",
+            "musician",
+            "concert",
+            "festival",
+            "book",
+            "literature",
+            "poet",
+            "novel",
+            "film",
+            "theatre",
+            "art",
+            "museum",
+            "Gaudí",
+            "castell",
+            "tradition",
+            "Sant Jordi",
+            "Mercè"
+          ]
+        },
+        {
+          "youtube": "UCFcUaTqoDUQzMuFMpzj45Bw",
+          "name": "Easy Catalan"
+        },
+        {
+          "url": "https://feeds.buzzsprout.com/2115741.rss",
+          "name": "The Lazy Linguist: Learn Catalan"
+        }
+      ]
+    },
+    {
       "id": "productivity",
       "name": "Productivity",
       "emoji": "🧭",
@@ -1551,6 +1636,7 @@
         "#f6b21b"
       ],
       "url": "https://dbfsproductions.github.io/listen-record-learn/",
+      "image": "cards/xerra.svg",
       "cta": "Practise now",
       "messages": [
         {

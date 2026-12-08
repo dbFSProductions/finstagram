@@ -106,6 +106,16 @@ const SAMPLE = {
       ['Word of the week: "amateur"', 'From Latin amator, one who loves. The sneer came later.', true],
     ],
   },
+  catalan: {
+    'VilaWeb Cultura': [
+      ['La cançó de l’estiu: deu grups que canten en català', 'De la rumba al pop electrònic, la música en català omple els festivals d&agrave; i d’allà.', true],
+      ['Els castellers tornen a la plaça amb un pilar de vuit', 'Una colla jove aixeca el castell més alt de la temporada davant de l’Ajuntament.', false],
+    ],
+    'Ara in English: Culture': [
+      ['How the sardana survived the twentieth century', 'A circle dance, a cobla band and a lot of stubbornness: the story of Catalonia\'s national dance.', true],
+      ['Paral·lel nights: the theatres of Barcelona\'s old music-hall avenue', 'The avenue where cabaret, cuplé and Catalan theatre grew up together.', false],
+    ],
+  },
   productivity: {
     'Cal Newport': [
       ['On the slow productivity of medieval scribes', 'A scriptorium produced one book a year and changed Europe. Notes on pace.', false],

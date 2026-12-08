@@ -606,3 +606,11 @@ body.no-scroll { overflow: hidden; }
   background: var(--border-soft); font-size: 14px; font-weight: 600; text-align: left;
 }
 .resume span { font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* Practice card with a picture: the message sits over it, on a scrim so it stays legible. */
+.post-media.pictured img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 1; }
+.post-media.pictured .post-card {
+  position: relative;
+  background: linear-gradient(to bottom, transparent 45%, rgba(30, 10, 5, 0.55) 70%, rgba(30, 10, 5, 0.82));
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
